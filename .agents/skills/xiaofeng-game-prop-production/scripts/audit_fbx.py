@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import sys
 import json
+import runpy
 import hashlib
 import shutil
 from tempfile import TemporaryDirectory
@@ -14,31 +15,10 @@ import numpy as np
 from bpy_extras.mesh_utils import mesh_linked_uv_islands
 
 
-def overlap_examples(uv, cap=16):
-    """Positive area in UV space. Adapted from the toolbox FBX audit SAT sweep.
-    Keep bounded diagnostic pairs even for dense intentionally mirrored meshes.
-    """
-    if not len(uv):
-        return []
-    lo, hi = uv.min(1), uv.max(1)
-    order = lo[:, 0].argsort()
-    starts = lo[order, 0]
-    pairs = []
-    for k, i in enumerate(order):
-        ids = order[k + 1:starts.searchsorted(hi[i, 0])]
-        ids = ids[(lo[ids, 1] < hi[i, 1]) & (hi[ids, 1] > lo[i, 1])]
-        if not len(ids):
-            continue
-        p = np.concatenate((np.broadcast_to(uv[i], (len(ids), 3, 2)), uv[ids]), axis=1)
-        axes = (p - p[:, [1, 2, 0, 4, 5, 3]])[:, :, ::-1] * [-1, 1]
-        dot = (p - p[:, :1]) @ axes.transpose(0, 2, 1)
-        a, b = dot[:, :3], dot[:, 3:]
-        hit = ((a.max(1) > b.min(1)) & (b.max(1) > a.min(1))).all(1)
-        for j in ids[hit]:
-            pairs.append([int(i), int(j)])
-            if len(pairs) == cap:
-                return pairs
-    return pairs
+# 直接运行和 repair_fbx.py 按文件路径载入时均使用同目录实现。
+_ATLAS = runpy.run_path(str(Path(__file__).with_name("prop_atlas.py")))
+overlap_examples = _ATLAS["overlap_examples"]
+_BIND = runpy.run_path(str(Path(__file__).with_name("prop_binding.py")))
 
 
 def inspect_uv(mesh, resolution=2048):
@@ -182,6 +162,12 @@ def inspect(path, args):
                   size_xyz=dimensions, expected_textures=expected, objects=results, triangles=total, limit=limit,
                   used_materials=sorted(used), material_count=len(used),
                   unassigned_faces=missing, checks=checks)
+    if args.spec:
+        report["spec_sha256"] = args.spec_hash
+        details = _BIND["check"](objects, args.spec, _ATLAS["check_atlas"])
+        report["specified"] = details
+        for label, rows in details.items():
+            checks[label] = bool(rows) and all(r["passed"] for r in rows)
     print('PROP_AUDIT', json.dumps(report, allow_nan=False), flush=True)
     return report
 
@@ -211,6 +197,7 @@ if __name__ == '__main__':
     uv_mode = parser.add_mutually_exclusive_group()
     uv_mode.add_argument("--skip-uv", action="store_true", help="Skip UV inspection for unrelated checks")
     uv_mode.add_argument("--unique-uv", action="store_true", help="Check the active UV set of each mesh independently")
+    parser.add_argument("--spec", type=Path, help="Optional JSON: shared atlases, bindings, pivots")
     parser.add_argument("--strict", action="store_true", help="Fail on false checks after writing reports")
     parser.add_argument("--report", type=Path, help="New JSON file containing one record per FBX")
     parser.add_argument("files", nargs="+")
@@ -221,6 +208,14 @@ if __name__ == '__main__':
     if not np.isfinite(args.tolerance) or args.tolerance < 0 or (
             args.size and not all(np.isfinite(x) and x >= 0 for x in args.size)):
         parser.error("Expected finite nonnegative size and tolerance")
+    if args.spec:
+        spec_path = args.spec.resolve(strict=True)
+        args.spec_hash = hashlib.sha256(spec_path.read_bytes()).hexdigest()
+        args.spec = _BIND["read_spec"](spec_path)
+        if hashlib.sha256(spec_path.read_bytes()).hexdigest() != args.spec_hash:
+            parser.error("Specification changed during audit")
+        if args.skip_uv and args.spec.get("atlases"):
+            parser.error("--skip-uv cannot check a shared atlas")
     reports = [inspect(path, args) for path in paths]
     if args.report:
         with args.report.open("x", encoding="utf-8") as f:

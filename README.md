@@ -1,6 +1,8 @@
 # 小风游戏道具制作与验收
 
-面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.0.1**。
+面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.2.0**。
+
+保留自主创作、已有分档和本地制图方法。按需选择[同机位比较、共享图集与指定材质验收](.agents/skills/xiaofeng-game-prop-production/references/对照与回读.md)。自动取景、逐网格 UV 和查图摘要的原有用途不变。使用预览的 --match 才锁定基准，FBX 的 --spec 仅检查声明的成员和通道。检查不要求用户先填写规格文件。
 
 ## 开始使用
 
@@ -18,6 +20,7 @@
 
 | 任务 | 运行条件 |
 | --- | --- |
+| 可编辑母版布线 | [源模型核对](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md#源模型布线核对)使用 Blender 后台底座，分别报告原始面型和折算三角数。贴图与导出所需的三角化在临时数据上完成。 |
 | GLB 校验 | Python 3.11+、Node.js 和随包的 glTF-Validator，无需安装 npm 包 |
 | FBX 独立回读 | 在独立 Blender 后台进程中运行 [audit_fbx.py](.agents/skills/xiaofeng-game-prop-production/scripts/audit_fbx.py) |
 | 导出 FBX、五视图预览、稀疏 UV 修复 | 另需兼容的 Blender 后台任务运行器，由使用环境提供。导出与修复需要 Node.js，修复还需 Pillow |
@@ -29,9 +32,15 @@
 python -B scripts/prop_tools.py validate model.glb check-output
 ```
 
-更多参数见[验收用法](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md)。Blender 实测版本为 5.3.1。其他安装位置通过 `--blender` 指定程序，通过 `--toolbox` 指定含 `backend/run_blender_task.py` 的可信后台目录。
+更多参数见[验收用法](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md)。Blender 实测版本为 5.3.1。工具包不预设本机路径。`topology`、`preview`、`export` 和 `repair` 需要用 `--toolbox` 指定含 `backend/run_blender_task.py` 的可信后台目录。可用 `--blender` 指定 Blender 程序。`validate` 和 `unity-plan` 可独立运行。
 
-[外部生成](.agents/skills/xiaofeng-game-prop-production/references/外部生成与接收.md)按需启用。Tripo 默认为本地演练。只有明确授权上传和费用后才可提交任务。公开仓库不含示例模型、账户配置或凭据。
+Substance 3D Painter 后台队列由使用环境另行提供。贴图制作与回贴检查见[图集制作](.agents/skills/xiaofeng-game-prop-production/references/atlas.md)。
+
+[外部生成](.agents/skills/xiaofeng-game-prop-production/references/外部生成与接收.md)按需启用。Tripo 仅使用官方 Studio MCP 个人积分。先做离线评估，实际建模、上传与扣费须在用户确认范围内。旧开发者接口已停用。可按需使用[分件与局部返工](.agents/skills/xiaofeng-game-prop-production/references/分件制作.md)。仓库不包含账户配置、访问凭据或示例模型。
+
+## 离线验证
+
+用已具备 NumPy 和 Pillow 的 Python 3.11+ 在仓库根目录运行 `python -B -m unittest discover -s tests`。测试使用合成数据，不启动 Blender、SP 或 Unity，不连接外部服务。不能替代实际导入、棚拍和成品视觉验收。前文 Blender 5.3.1 的历史实测仅对应先前功能，2.2 新增的宿主接口需要单独实测。
 
 ## 许可
 

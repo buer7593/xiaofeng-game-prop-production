@@ -88,30 +88,50 @@ def handoff(scripts, src, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["validate", "export", "repair", "preview", "unity-plan"])
+    parser.add_argument("action", choices=["validate", "export", "repair", "preview", "unity-plan", "topology"])
+    parser.add_argument("--collection", action="append", default=[],
+                        help="Source topology only. Select a scene collection recursively. Repeatable.")
+    parser.add_argument("--match", type=Path, help="Preview only: lock to a prior 2.2 render.json")
     parser.add_argument("input", type=Path)
     parser.add_argument("out", type=Path, help="A new directory")
-    parser.add_argument("--toolbox", type=Path, help="Trusted Blender backend directory or toolbox root")
+    parser.add_argument("--toolbox", type=Path, help="Trusted toolbox root for Blender backend tasks")
     parser.add_argument("--blender", default="C:/Program Files/Blender Foundation/Blender 5.3/blender.exe")
     args = parser.parse_args()
     src, out = args.input.resolve(strict=True), args.out.resolve()
     action = args.action
+    require(not args.collection or action == "topology", "--collection requires topology")
+    require(args.match is None or action == "preview", "--match requires preview")
     scripts = Path(__file__).resolve().parent
     if action == "unity-plan":
         require(src.is_dir() and not out.is_relative_to(src), "Specify export folder and separate output")
         out.mkdir(parents=True, exist_ok=False)
         return handoff(scripts, src, out)
-    suffix = ".blend" if action == "preview" else ".glb"
+    suffix = ".blend" if action in ("preview", "topology") else ".glb"
     require(src.is_file() and src.suffix.lower() == suffix, f"Expected {suffix}")
     if action != "validate":
         if args.toolbox is None:
-            parser.error("Missing --toolbox")
+            parser.error(f"{action} requires --toolbox pointing to a trusted toolbox root")
         root = backend_root(args.toolbox)
         require((root / "backend/run_blender_task.py").is_file(),
                 "Missing Blender backend. Set --toolbox to the toolbox root.")
     out.mkdir(parents=True, exist_ok=False)
+    if action == "topology":
+        before = digest(src)
+        backend(args.blender, root, scripts / "tasks", "prop_topology",
+                dict(blend=str(src), outdir=str(out), collections=args.collection))
+        report = read(out / "topology.json")
+        require(report["sha256"] == before == digest(src) and report["objects"],
+                "Empty topology report or source changed")
+        print(json.dumps(report["summary"], ensure_ascii=False))
+        if report["summary"]["all_triangle_objects"]:
+            print("注意：有源对象全部为三角面。请核实用途并检查母版，不能仅凭三角预算判定通过。")
+        print("Source wireframe review required:", out / "topology.json")
+        return
     if action == "preview":
-        backend(args.blender, root, scripts / "tasks", "prop_preview", dict(blend=str(src), outdir=str(out)))
+        params = dict(blend=str(src), outdir=str(out))
+        if args.match is not None:
+            params["match"] = str(args.match.resolve(strict=True))
+        backend(args.blender, root, scripts / "tasks", "prop_preview", params)
         report = read(out / "render.json")
         labels = {"front", "back", "side", "game", "product-preview"}
         require(report["sha256"] == digest(src) and len(report["frames"]) == len(labels) and
