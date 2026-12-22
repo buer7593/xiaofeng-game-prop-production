@@ -1,0 +1,214 @@
+// UnityMCP: Assets/Art/QA/xiaofeng-props/run-@@RUN@@/Editor/UnityPropQA.cs
+// Temporary editor-only QA for one export. Remove with manage_script after collecting evidence.
+#if UNITY_EDITOR
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
+
+public static partial class UnityPropQA
+{
+    const string Root = "Assets/Art/QA/xiaofeng-props/run-@@RUN@@/";
+    const string Output = @@OUTPUT@@;
+    const string Report = Output + "unity.json";
+    const string Image = Output + "unity.png";
+
+    [System.Serializable]
+    class Receipt
+    {
+        public string status = "blocked", error = "", version = Application.unityVersion;
+        public string project = Application.dataPath, run = "@@RUN@@";
+        public string fbx_sha256, color_sha256;
+        public string asset_path = Root + "model.fbx", color_path = Root + "texture_01.png";
+        public string prefab_path = Root + "QA.prefab", scene_path = Root + "QA.unity";
+        public string material_path = Root + "Color.mat", shader, asset_guid, prefab_guid;
+        public int triangles, meshes, vertices, descendants, box_count;
+        public bool ray_hit, scene_saved, active_scene_preserved, uv0;
+        public bool dirty_before, dirty_after;
+        public Vector3 pivot, scale, size, center, hit;
+        public float ground_y;
+    }
+
+    [UnityEditor.Callbacks.DidReloadScripts]
+    static void OnReload()
+    {
+        if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
+        string path = Root + "Editor/UnityPropQA.cs";
+        if (!File.Exists(path) || (System.DateTime.UtcNow - File.GetLastWriteTimeUtc(path)).TotalMinutes > 5) return;
+        EditorApplication.update += OnReady;
+    }
+
+    static void OnReady()
+    {
+        if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+        EditorApplication.update -= OnReady;
+        Inspect();
+    }
+
+    static string Digest(string path)
+    {
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        using (var input = File.OpenRead(path))
+            return System.BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static string Import(string name, string expected)
+    {
+        string from = Output + "export/" + name, path = Root + name;
+        if (Digest(from) != expected) throw new IOException("Export changed: " + name);
+        File.Copy(from, path, false);
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+        string hash = Digest(path);
+        if (hash != expected) throw new IOException("Imported content changed: " + path);
+        return hash;
+    }
+
+    [MenuItem("Tools/GamePropQA/Inspect")]
+    static void Inspect()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || !File.Exists(Root + "Editor/UnityPropQA.cs")
+            || !Directory.Exists(Output) || File.Exists(Report) || File.Exists(Image)) return;
+        var previous = SceneManager.GetActiveScene();
+        var r = new Receipt { dirty_before = previous.isDirty };
+        try
+        {
+            if (File.Exists(r.material_path) || File.Exists(r.prefab_path) || File.Exists(r.scene_path))
+                throw new IOException("QA assets already exist");
+            r.fbx_sha256 = Import("model.fbx", "@@FBX@@");
+            r.color_sha256 = Import("texture_01.png", "@@COLOR@@");
+            r.asset_guid = AssetDatabase.AssetPathToGUID(r.asset_path);
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(r.asset_path);
+            var color = AssetDatabase.LoadAssetAtPath<Texture2D>(r.color_path);
+            var shader = Shader.Find(GraphicsSettings.currentRenderPipeline ? "Universal Render Pipeline/Unlit" : "Unlit/Texture");
+            if (!model || !color || !shader || !shader.isSupported) throw new IOException("Missing model, texture or supported unlit shader");
+            r.shader = shader.name;
+            var material = new Material(shader);
+            material.mainTexture = color;
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", color);
+            AssetDatabase.CreateAsset(material, r.material_path);
+            var preview = new PreviewRenderUtility();
+            try
+            {
+                var instance = preview.InstantiatePrefabInScene(model);
+                var renderers = instance.GetComponentsInChildren<MeshRenderer>();
+                if (renderers.Length == 0) throw new IOException("No mesh renderer");
+                foreach (var renderer in renderers)
+                {
+                    if (renderer.sharedMaterials.Length != 1) throw new IOException("QA expects one material slot");
+                    renderer.sharedMaterial = material;
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+                    var bounds = renderer.GetComponent<MeshFilter>().sharedMesh.bounds;
+                    var box = renderer.gameObject.AddComponent<BoxCollider>();
+                    box.center = bounds.center;
+                    box.size = bounds.size;
+                }
+                PrefabUtility.SaveAsPrefabAsset(instance, r.prefab_path, out bool saved);
+                Object.DestroyImmediate(instance);
+                if (!saved) throw new IOException("QA prefab save failed");
+                r.prefab_guid = AssetDatabase.AssetPathToGUID(r.prefab_path);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(r.prefab_path);
+                var go = preview.InstantiatePrefabInScene(prefab);
+                if (!EditorSceneManager.IsPreviewScene(go.scene)) throw new IOException("Preview isolation failed");
+                var boundsAll = Verify(go, color, r);
+                Render(preview, boundsAll);
+                var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                try
+                {
+                    var placed = PrefabUtility.InstantiatePrefab(prefab, scene) as GameObject;
+                    if (!placed || placed.scene != scene || placed.GetComponentsInChildren<MeshRenderer>().Length != r.meshes)
+                        throw new IOException("QA scene instance unavailable");
+                    r.scene_saved = EditorSceneManager.SaveScene(scene, r.scene_path);
+                    if (!r.scene_saved) throw new IOException("QA scene save failed");
+                }
+                finally
+                {
+                    if (SceneManager.GetActiveScene() == scene) SceneManager.SetActiveScene(previous);
+                    if (!EditorSceneManager.CloseScene(scene, true)) throw new IOException("QA scene cleanup failed");
+                }
+            }
+            finally { preview.Cleanup(); }
+            r.active_scene_preserved = SceneManager.GetActiveScene() == previous;
+            if (!r.active_scene_preserved) throw new IOException("Unexpected active scene");
+            r.status = "passed";
+        }
+        catch (System.Exception e) { r.error = e.ToString(); }
+        r.dirty_after = previous.isDirty;
+        using (var file = new StreamWriter(new FileStream(Report, FileMode.CreateNew)))
+            file.Write(JsonUtility.ToJson(r, true));
+        Debug.Log("UnityPropQA @@RUN@@ " + r.status);
+    }
+
+    static Bounds Verify(GameObject go, Texture2D color, Receipt r)
+    {
+        var renderers = go.GetComponentsInChildren<MeshRenderer>();
+        var bounds = renderers.First().bounds;
+        r.pivot = go.transform.position;
+        r.scale = go.transform.lossyScale;
+        r.descendants = go.GetComponentsInChildren<Transform>(true).Length - 1;
+        r.meshes = renderers.Length;
+        r.uv0 = true;
+        foreach (var renderer in renderers)
+        {
+            bounds.Encapsulate(renderer.bounds);
+            var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+            if (AssetDatabase.GetAssetPath(mesh) != r.asset_path || renderer.sharedMaterial.mainTexture != color)
+                throw new IOException("Mesh or color binding lost");
+            r.vertices += mesh.vertexCount;
+            r.uv0 &= mesh.HasVertexAttribute(VertexAttribute.TexCoord0);
+            for (int i = 0; i < mesh.subMeshCount; i++)
+            {
+                if (mesh.GetTopology(i) != MeshTopology.Triangles) throw new IOException("Unexpected topology");
+                r.triangles += (int)mesh.GetIndexCount(i) / 3;
+            }
+        }
+        r.size = bounds.size;
+        r.center = bounds.center;
+        r.ground_y = bounds.min.y;
+        if (!r.uv0 || r.triangles < 1 || !(bounds.extents.magnitude > 0)) throw new IOException("Missing geometry or UV0");
+        Physics.SyncTransforms();
+        var boxes = go.GetComponentsInChildren<BoxCollider>();
+        r.box_count = boxes.Length;
+        if (r.box_count < r.meshes) throw new IOException("Missing QA box");
+        foreach (var box in boxes)
+        {
+            float d = box.bounds.extents.magnitude * 2 + 0.01f;
+            if (!box.Raycast(new Ray(box.bounds.center - Vector3.forward * d, Vector3.forward), out RaycastHit hit, d * 2))
+                throw new IOException("QA box missed");
+            r.hit = hit.point;
+        }
+        r.ray_hit = true;
+        return bounds;
+    }
+
+    static void Render(PreviewRenderUtility preview, Bounds b)
+    {
+        preview.BeginStaticPreview(new Rect(0, 0, 960, 960));
+        var cam = preview.camera;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.16f, 0.18f, 0.22f);
+        float d = b.extents.magnitude;
+        cam.orthographic = true;
+        cam.orthographicSize = d * 1.1f;
+        cam.transform.position = b.center + new Vector3(-1.6f, 1.25f, 3) * d;
+        cam.transform.LookAt(b.center);
+        cam.nearClipPlane = d * 0.01f;
+        cam.farClipPlane = d * 10;
+        preview.Render(true);
+        var image = preview.EndStaticPreview();
+        try
+        {
+            if (image.GetPixels32().Select(p => p.r + 256 * p.g + 65536 * p.b).Distinct().Take(3).Count() < 3)
+                throw new IOException("Blank or flat preview");
+            using (var file = new FileStream(Image, FileMode.CreateNew))
+            {
+                var bytes = image.EncodeToPNG();
+                file.Write(bytes, 0, bytes.Length);
+            }
+        }
+        finally { Object.DestroyImmediate(image); }
+    }
+}
+#endif

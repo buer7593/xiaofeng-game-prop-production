@@ -1,0 +1,142 @@
+"""Run individual prop operations with skill-local tasks. No stage manifest or live Unity writes."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import uuid
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate(scripts, src, out):
+    with src.open("rb") as stream:
+        require(stream.read(4) == b"glTF", "Expected binary glTF")
+    report = out / "gltf.json"
+    subprocess.run(["node", scripts / "validate_gltf.mjs", src, report], check=True)
+    require(read(report)["issues"]["numErrors"] == 0, "GLB validation failed")
+
+
+def backend_root(toolbox):
+    """Resolve a caller-supplied backend or the single compatible legacy installation."""
+    root = toolbox.resolve(strict=True)
+    entry = "backend/run_blender_task.py"
+    if (root / entry).is_file():
+        return root
+    runners = [f for f in root.glob("Unity/Blender*/" + entry)
+               if f.is_file() and f.resolve().is_relative_to(root)]
+    require(len(runners) == 1,
+            "Expected one trusted Blender backend. Pass its directory directly with --toolbox.")
+    return runners[0].parent.parent
+
+
+def backend(blender, root, tasks, task, params):
+    job = "xiaofeng_prop_" + uuid.uuid4().hex
+    runner = root / "backend/run_blender_task.py"
+    require(runner.is_file() and (tasks / task / "task.py").is_file(), f"Task unavailable: {task}")
+    subprocess.run([blender, "--background", "--factory-startup", "--disable-autoexec",
+                    "--python-exit-code", "1", "--python-expr", "import sys; sys.dont_write_bytecode = True",
+                    "--python", runner, "--", "--project-root", root,
+                    "--tasks-root", tasks, "--job-id", job, "--task", task,
+                    "--params-json", json.dumps(params)], check=True,
+                   env={**os.environ, "PROP_PYTHON": sys.executable, "PYTHONDONTWRITEBYTECODE": "1"})
+    receipt = root / "outputs" / job / "result.json"
+    data = read(receipt)
+    require(data.get("ok") is True and data["job_id"] == job and data["task_id"] == task,
+            f"Check backend receipt: {receipt}")
+    print("Backend receipt:", receipt)
+
+
+def handoff(scripts, src, out):
+    # Only the paired static FBX + base colour path supported by this QA template.
+    info = read(src / "export.json")
+    require(len(info["objects"]) == 1 and info["material_count"] == 1 and info["textures"],
+            "Use project-specific Unity QA for multiple meshes/materials or untextured assets")
+    color = info["textures"][0]
+    require(color["base_color"] and color["file"] == "texture_01.png" and
+            digest(src / color["file"]) == color["sha256"], "Unverified BaseColor")
+    # Older bundles do not supply this field. Keep the legacy offline handoff available.
+    if "fbx_sha256" in info:
+        require(digest(src / "model.fbx") == info["fbx_sha256"], "FBX hash mismatch")
+    else:
+        print("Legacy bundle without FBX hash. Audit the FBX separately.")
+    (out / "export").mkdir()
+    for name, expected in (("model.fbx", info.get("fbx_sha256")), ("texture_01.png", color["sha256"])):
+        copy = out / "export" / name
+        shutil.copyfile(src / name, copy)
+        require(digest(copy) == (expected if expected is not None else digest(src / name)),
+                f"Changed during handoff: {name}")
+    runpy.run_path(str(scripts / "unity_qa.py"))["prepare"](out)
+    print("Unity not_verified. Review generated scripts before UnityMCP use.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["validate", "export", "repair", "preview", "unity-plan"])
+    parser.add_argument("input", type=Path)
+    parser.add_argument("out", type=Path, help="A new directory")
+    parser.add_argument("--toolbox", type=Path, help="Trusted Blender backend directory or toolbox root")
+    parser.add_argument("--blender", default="C:/Program Files/Blender Foundation/Blender 5.3/blender.exe")
+    args = parser.parse_args()
+    src, out = args.input.resolve(strict=True), args.out.resolve()
+    action = args.action
+    scripts = Path(__file__).resolve().parent
+    if action == "unity-plan":
+        require(src.is_dir() and not out.is_relative_to(src), "Specify export folder and separate output")
+        out.mkdir(parents=True, exist_ok=False)
+        return handoff(scripts, src, out)
+    suffix = ".blend" if action == "preview" else ".glb"
+    require(src.is_file() and src.suffix.lower() == suffix, f"Expected {suffix}")
+    if action != "validate":
+        if args.toolbox is None:
+            parser.error("Missing --toolbox")
+        root = backend_root(args.toolbox)
+        require((root / "backend/run_blender_task.py").is_file(),
+                "Missing Blender backend. Set --toolbox to the toolbox root.")
+    out.mkdir(parents=True, exist_ok=False)
+    if action == "preview":
+        backend(args.blender, root, scripts / "tasks", "prop_preview", dict(blend=str(src), outdir=str(out)))
+        report = read(out / "render.json")
+        labels = {"front", "back", "side", "game", "product-preview"}
+        require(report["sha256"] == digest(src) and len(report["frames"]) == len(labels) and
+                {f["view"] for f in report["frames"]} == labels, "Incomplete preview or changed source")
+        for frame in report["frames"]:
+            require(digest(out / (frame["view"] + ".png")) == frame["sha256"], "Preview hash mismatch")
+        return
+    validate(scripts, src, out)
+    if action == "validate":
+        return
+    dest = out / "export"
+    backend(args.blender, root, scripts / "tasks", "xiaofeng_prop_export",
+            dict(input_glb=str(src), output_dir=str(dest), repair=action == "repair"))
+    for name in ("model.fbx", "model.blend"):
+        require((dest / name).stat().st_size > 0, f"Empty {name}")
+    info = read(dest / "export.json")
+    require(digest(dest / "model.fbx") == info["fbx_sha256"], "Export FBX mismatch")
+    for tex in info["textures"]:
+        require(digest(dest / tex["file"]) == tex["sha256"], "Export texture mismatch")
+    if action == "repair":
+        stats = read(dest / "repair.json")
+        require(stats["uv_pairs"] == 0 and stats["max_abs_delta_255"] <= 1, "Review UV transfer")
+    print("Exported. Independently audit the final FBX:", dest / "model.fbx")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()

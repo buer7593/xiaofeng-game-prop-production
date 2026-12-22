@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.pyc
+
+# Generated outputs and local working files
+jobs/
+.tmp/
+*.blend
+*.blend1
+*.glb
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.mp4
+*.log
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Workspace skill installation
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/xiaofeng-game-prop-production/
+!.agents/skills/xiaofeng-game-prop-production/**
+.agents/skills/xiaofeng-game-prop-production/**/__pycache__/
+.agents/skills/xiaofeng-game-prop-production/**/*.pyc
+
+# Keep local integration files and working data out of the public package
+**/scripts/*_security.mjs
+**/scripts/*_security.py
+**/LOCAL-*.md
+**/node_modules/
+*.fbx
+*.blend[0-9]*
+.env
+.env.*
