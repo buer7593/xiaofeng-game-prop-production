@@ -39,3 +39,7 @@ Thumbs.db
 *.blend[0-9]*
 .env
 .env.*
+
+# Local project files, including SQLite sidecars
+*.xfart
+*.xfart-*

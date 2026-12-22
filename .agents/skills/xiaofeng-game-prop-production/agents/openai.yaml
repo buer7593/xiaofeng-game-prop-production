@@ -1,4 +1,4 @@
 interface:
   display_name: "小风游戏道具制作与验收"
-  short_description: "原创或还原游戏道具，支持多档建模、布线检查、共享 UV 图集和局部返修"
-  default_prompt: "用 $xiaofeng-game-prop-production 制作游戏道具，按用途选择制作方法，保护已确认的部件，核对要求的交付项。"
+  short_description: "原创道具与多视图原画、建模、贴图、局部返修和版本对照"
+  default_prompt: "用 $xiaofeng-game-prop-production 根据本次目标自主创作或修改，保留指定的设计与版本，只交付本次需要的结果。"
