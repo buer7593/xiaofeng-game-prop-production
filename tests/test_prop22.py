@@ -60,6 +60,19 @@ class AtlasTests(unittest.TestCase):
         self.assertEqual(r["unsampled"],2)
         self.assertTrue(r["overlap_examples"])
 
+    def test_whole_missing_and_reuse(self):
+        cfg=dict(self.spec,size=[1024,1024],min_coverage_pct=80,gap_px=4)
+        tiny=panel("pin",.9,.00002)
+        tiny["reuse"]="pin_uv"
+        copy=dict(tiny,object="second")
+        r=atlas.check_atlas(cfg,[panel("body",width=.85),tiny,copy])
+        self.assertGreater(r["coverage_pct"],80)
+        self.assertEqual(r["unsampled"],2)
+        self.assertFalse(r["passed"])
+        self.assertEqual(r["unsampled_members"],["pin","second"])
+        self.assertEqual(r["members"][2]["sampled_triangles"],0)
+        self.assertTrue(atlas.check_atlas(cfg,[panel("body",width=.85),panel("pin",.9,.02)])["passed"])
+
     def test_bad_uv_and_minimum(self):
         for part in [panel("outside",.65),panel("flat",width=0)]:
             self.assertFalse(atlas.check_atlas(self.spec,[part])["passed"])
@@ -167,6 +180,31 @@ class MaterialTests(unittest.TestCase):
         only_box = self.verify()
         self.assertEqual(only_box["object"],"box")
         self.assertNotIn("door", json.dumps(only_box))
+
+    def test_hinge_and_sweep(self):
+        class World:
+            translation=[0,0,0]
+            def __iter__(self):
+                return iter(np.eye(4))
+        def item(key,x,y):
+            return N(name=key,parent=None,matrix_world=World(),
+                     bound_box=[[x+i,y+j,k] for i in (0,.1) for j in (0,.1) for k in (0,.1)])
+        objects={"door":item("door",1,0),"wall":item("wall",.67,.71)}
+        spec=dict(object="door",origin_xyz=[0,0,0],
+                  axis=dict(local="Z",world=[0,0,1],tolerance_deg=.1))
+        self.assertTrue(bind.pivot(objects,spec)["passed"])
+        bad=dict(spec,axis=dict(spec["axis"],world=[0,0,-1]))
+        self.assertFalse(bind.pivot(objects,bad)["passed"])
+        sweep=dict(kind="rotate_deg",samples=[0,45,90],against=["wall"])
+        r=bind.pivot(objects,dict(spec,sweep=sweep))
+        self.assertEqual([x["at"] for x in r["sweep"]["possible_contacts"]],[45])
+        slide=dict(kind="translate",samples=[0,.5,1],against=["wall"])
+        spec["axis"]=dict(local="X",world=[1,0,0],tolerance_deg=.1)
+        objects["wall"]=item("wall",1.52,0)
+        r=bind.pivot(objects,dict(spec,sweep=slide))
+        self.assertEqual([x["at"] for x in r["sweep"]["possible_contacts"]],[.5])
+        with self.assertRaises(ValueError):
+            bind.pivot(objects,dict(spec,sweep=dict(slide,against=[])))
 
     def test_pivot(self):
         r=dict(object="box",origin_xyz=[0,0,1],parent=None)

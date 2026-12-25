@@ -96,6 +96,7 @@ def main():
     parser.add_argument("out", type=Path, help="A new directory")
     parser.add_argument("--toolbox", type=Path, help="Trusted toolbox root for Blender backend tasks")
     parser.add_argument("--blender", default="C:/Program Files/Blender Foundation/Blender 5.3/blender.exe")
+    parser.add_argument("--no-record", action="store_true", help="Skip local asset case recording")
     args = parser.parse_args()
     src, out = args.input.resolve(strict=True), args.out.resolve()
     action = args.action
@@ -155,6 +156,19 @@ def main():
         stats = read(dest / "repair.json")
         require(stats["uv_pairs"] == 0 and stats["max_abs_delta_255"] <= 1, "Review UV transfer")
     print("Exported. Independently audit the final FBX:", dest / "model.fbx")
+    if args.no_record:
+        print("Skipped local asset case recording.")
+        return
+    try:
+        casebook = runpy.run_path(str(scripts / "asset_cases.py"))
+        entry = casebook["export_done"](src, dest, info, action)
+        print("Local asset case:", entry["id"], entry["action"])
+        if entry.get("pending"):
+            print("Review affected evidence:", ", ".join(entry["pending"]))
+    except Exception as exc:
+        print("Asset exported, case recording failed:", type(exc).__name__,
+              "Use asset_cases.py bundle on", dest, "--action", action,
+              "after fixing local storage. Do not repeat the export.", file=sys.stderr)
 
 
 if __name__ == "__main__":

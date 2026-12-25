@@ -1,6 +1,6 @@
 # 小风游戏道具制作与验收
 
-面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.3.0**。
+面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.11.0**。
 
 支持[自主原画](.agents/skills/xiaofeng-game-prop-production/references/道具原画.md)、[多视图和圈注返修](.agents/skills/xiaofeng-game-prop-production/references/原画制作.md)与[原画版本与返修记录](.agents/skills/xiaofeng-game-prop-production/references/原画记录.md)。在 Codex 里直接给出原图、标注或修改意见即可。已有参考图提示词技能时按需读取，单独安装也能使用。无需固定图数、项目表单或建模。原画工具使用 Python 3.11+ 和 Pillow。工具只负责准备指令与本地文件，由具备图像能力的宿主按用户要求执行生成。
 
@@ -49,3 +49,31 @@ Substance 3D Painter 后台队列由使用环境另行提供。贴图制作与�
 本项目自有代码与文档按 [MIT](LICENSE) 许可发布，版权归 buer7593 所有。
 
 随包的 [Khronos glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) 2.0.0-dev.3.10 保留 [Apache-2.0](.agents/skills/xiaofeng-game-prop-production/scripts/vendor/gltf-validator/LICENSE) 和[第三方声明](.agents/skills/xiaofeng-game-prop-production/scripts/vendor/gltf-validator/NOTICES)。外部服务、工具和素材适用各自的条款。
+
+## 2.4.0 更新
+
+道具可按需核对装配方向、轴向与运动抽样，识别图集中完全未采样的成员。原画修订继承上版引用，分别说明修改范围、意图和确认依据。使用原画草案脚本时，取消、进度、失败与恢复也要传最近一次返回的 --stamp，旧草案先用 status --task 读取。日常创作可直接从对话开始。
+
+## 2.9.0 更新
+
+支持[非邻面穿越、组内装配与子帧复核](.agents/skills/xiaofeng-game-prop-production/references/联动复核.md)。沿用 asset_review，可选方向探针、接合声明和镜头可见性，支持按实际覆盖对照返修前后。由大模型按用途自由选用，历史案例只辅助判断。
+
+两类返修回归见 [离线样例](tests/test_motion29.py) 和 [实物对照](tests/blender_regression.py)。真实项目文件与本地反馈不随技能分发。
+
+## 2.8.0 更新
+
+可按需从 [联动复核](.agents/skills/xiaofeng-game-prop-production/references/联动复核.md) 取用只读装配检查。它能区分同向重叠、反向贴合、不同材质的外露采样和网格内部的分离部件。可按镜头、活动状态和预算复查局部形体。省略 `fit_check` 时沿用原有行为。保留自由创作，不设固定工作流。
+
+表面检查复用小风场景搭建的几何算法。随附 [MIT 来源声明](.agents/skills/xiaofeng-game-prop-production/licenses/LKC218-MIT.txt) 及本仓许可。
+
+## 2.5.0 更新
+
+建模前按件进行道具面数智能评估。按装配意图检查活动件父子链，比较网格复用候选与屏幕细节成本。母版、实例和镜头按实际引用跟踪版本。保留旧项目，按需补绑。见[联动复核](.agents/skills/xiaofeng-game-prop-production/references/联动复核.md)。工具只读复核已保存工程，不强制建库。
+
+## 2.10.0 更新
+
+沿用 [asset_review](.agents/skills/xiaofeng-game-prop-production/references/联动复核.md)，可独立测量伸缩件的有效轴向套接、脱开间距，以及相对随动支架的多级传动相位。保留子帧证据与缺测原因。模型按实际需求自由选择，不加固定流程，历史案例只作辅助。
+
+## 2.11.0 更新
+
+按需检查局部修改后没动的邻件，定位接缝外露、平滑面转角变化和源四边面的扭曲。可用同机位区分结构外露和装饰遮挡。见[局部复核](.agents/skills/xiaofeng-game-prop-production/references/联动复核.md#局部修改的连带影响)。大模型自主选择检查范围，历史案例只作参考。

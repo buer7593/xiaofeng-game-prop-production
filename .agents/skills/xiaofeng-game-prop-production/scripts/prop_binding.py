@@ -151,8 +151,54 @@ def binding(objects, row):
                 channels=channels, issues=issues, passed=not issues)
 
 
+def _world_matrix(obj):
+    import numpy as np
+    mat = np.asarray([tuple(r) for r in obj.matrix_world], dtype=float)
+    if mat.shape != (4, 4) or not np.isfinite(mat).all():
+        raise ValueError("无效世界矩阵")
+    return mat
+
+
+def _corners(obj):
+    import numpy as np
+    box = np.asarray(getattr(obj, "bound_box", ()), dtype=float)
+    if box.shape != (8, 3) or not np.isfinite(box).all() or (box == -1).all():
+        raise ValueError("缺少有效包围盒")
+    mat = _world_matrix(obj)
+    return box @ mat[:3,:3].T + mat[:3,3]
+
+
+def _sweep(objects, obj, axis, spec):
+    """Conservative discrete bounds only. Never modify a pose or certify collisions."""
+    import numpy as np
+    fields(spec, ("kind", "samples", "against"))
+    kind, steps, targets = spec["kind"], spec["samples"], spec["against"]
+    if kind not in ("rotate_deg", "translate") or not isinstance(steps, list) or not steps or any(
+            type(n) not in (int, float) or not math.isfinite(n) for n in steps):
+        raise ValueError("指定角度或位移采样值")
+    if not isinstance(targets, list) or not targets or obj.name in targets:
+        raise ValueError("请指定其他静止对象")
+    boxes = {key: _corners(objects[name(key)]) for key in targets}
+    points = _corners(obj)
+    center = np.asarray(obj.matrix_world.translation, dtype=float)
+    v = points - center
+    contacts = []
+    for at in steps:
+        if kind == "translate":
+            posed = points + at * axis
+        else:
+            angle = math.radians(at)
+            c = math.cos(angle)
+            posed = center + v*c + np.cross(axis,v)*math.sin(angle) + np.outer(v@axis,axis)*(1-c)
+        for key, box in boxes.items():
+            if ((posed.max(0)>=box.min(0)) & (box.max(0)>=posed.min(0))).all():
+                contacts.append(dict(at=at, other=key))
+    return dict(kind=kind, samples=steps, against=targets, possible_contacts=contacts,
+                scope="sampled_world_bounds_only", review_required=bool(contacts))
+
+
 def pivot(objects, row):
-    fields(row, ("object", "origin_xyz"), ("tolerance", "parent"))
+    fields(row, ("object", "origin_xyz"), ("tolerance", "parent", "axis", "sweep"))
     obj = objects.get(name(row["object"]))
     if obj is None:
         raise ValueError("枢轴对象缺失")
@@ -163,8 +209,29 @@ def pivot(objects, row):
         raise ValueError("枢轴坐标或容差无效")
     actual = list(obj.matrix_world.translation)
     owner = obj.parent.name if obj.parent else None
-    return dict(object=obj.name, origin_xyz=actual, parent=owner,
-                passed=owner == row.get("parent", owner) and math.dist(actual, wanted) <= tol)
+    result = dict(object=obj.name, origin_xyz=actual, parent=owner,
+                  passed=owner == row.get("parent", owner) and math.dist(actual, wanted) <= tol)
+    if "axis" in row:
+        import numpy as np
+        spec = row["axis"]
+        fields(spec, ("local", "world", "tolerance_deg"))
+        local, expected, limit = spec["local"], spec["world"], spec["tolerance_deg"]
+        if local not in ("X","Y","Z") or not isinstance(expected, list) or len(expected)!=3 or any(
+                type(v) not in (int,float) or not math.isfinite(v) for v in [*expected, limit]) or not 0<=limit<=180:
+            raise ValueError("轴向需要局部轴、世界方向和角度容差")
+        vec = _world_matrix(obj)[:3,"XYZ".index(local)]
+        a, b = math.hypot(*vec), math.hypot(*expected)
+        if not (0 < a < math.inf and 0 < b < math.inf):
+            raise ValueError("轴向不可为零或无穷")
+        axis = vec/a
+        angle = math.degrees(math.acos(float(np.clip(axis @ (np.asarray(expected)/b), -1, 1))))
+        result.update(axis_world=axis.tolist(), error_deg=angle, passed=result["passed"] and angle<=limit+1e-7)
+        if "sweep" in row:
+            result["sweep"] = _sweep(objects,obj,axis,row["sweep"])
+            result["passed"] = result["passed"] and not result["sweep"]["review_required"]
+    elif "sweep" in row:
+        raise ValueError("运动抽样需指定轴向")
+    return result
 
 
 def check(objects, spec, check_atlas):

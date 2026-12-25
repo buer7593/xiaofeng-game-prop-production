@@ -92,13 +92,13 @@ class ArtTest(unittest.TestCase):
         t=art.mutate(self.db,"begin",base=0)
         out=art.mutate(self.db,"apply",task=t["task"],stamp=t["stamp"],ops=[self.add()],folder=self.d)
         self.assertFalse(art.read_state(self.db)["items"])
-        art.mutate(self.db,"fail",task=t["task"])
+        failed=art.mutate(self.db,"fail",task=t["task"],stamp=out["stamp"])
         db2=art.connect(self.path)
         try:
-            art.mutate(db2,"resume",task=t["task"])
+            resumed=art.mutate(db2,"resume",task=t["task"],stamp=failed["stamp"])
             with self.assertRaises(ValueError):
                 art.mutate(db2,"commit",task=t["task"],stamp=t["stamp"])
-            art.mutate(db2,"commit",task=t["task"],stamp=out["stamp"])
+            art.mutate(db2,"commit",task=t["task"],stamp=resumed["stamp"])
         finally:
             db2.close()
         self.assertIn("front",art.read_state(self.db)["selection"])
@@ -109,7 +109,7 @@ class ArtTest(unittest.TestCase):
         self.save(self.add("other"))
         with self.assertRaises(ValueError):
             art.mutate(self.db,"commit",task=t["task"],stamp=a["stamp"])
-        art.mutate(self.db,"cancel",task=t["task"])
+        art.mutate(self.db,"cancel",task=t["task"],stamp=a["stamp"])
         self.assertEqual(list(art.read_state(self.db)["selection"]),["other"])
 
     def test_chain(self):
@@ -197,6 +197,295 @@ class ArtTest(unittest.TestCase):
         self.assertIn("revise", proc.stdout)
         self.assertNotIn("board", proc.stdout)
         self.assertFalse((SKILL/"scripts"/"art_board.py").exists())
+
+
+    def test_edit_preserves_source_versions(self):
+        a,i=self.save(self.add("机"),self.add("厅",uses=["机"]),
+                      dict(op="link",key="反拍",artifact="R",uses=["厅"]))
+        j=self.save(self.add("厅",parent=i))[0]
+        self.save(self.add("机"))
+        k=self.save(self.add("厅",parent=j))[0]
+        st=art.read_state(self.db)
+        self.assertEqual(st["items"][k]["inputs"],{"机":a})
+        self.assertEqual(art.stale(st),{"厅":["机"],"反拍":["厅"]})
+        self.save(self.add("厅",parent=k,uses=[]))
+        self.assertNotIn("厅",art.stale(art.read_state(self.db)))
+        self.save(self.add("厅",parent=k,uses=["机"]))
+        self.assertNotIn("厅",art.stale(art.read_state(self.db)))
+
+    def test_name_clash(self):
+        self.save(self.add("A"),self.add("B"),self.add("预选",uses=["A"],select=False))
+        with self.assertRaises(ValueError):
+            self.save(dict(op="link",key="预选",uses=["B"],artifact="v"))
+
+
+    def test_whole_not_turn(self):
+        i=self.save(self.add("大厅",view="主镜朝北"))[0]
+        self.save(dict(op="mark",mark=dict(version=i,kind="whole",text="同机位夜间照明")))
+        st=art.read_state(self.db)
+        r=art.revision_briefs(st,skills=self.d)["edits"][0]
+        self.assertNotIn("换面",r["brief"])
+        self.assertNotIn("已确认",r["brief"])
+        self.save(dict(op="approve",id=i,evidence="用户只锁定楼梯位置"))
+        r=art.revision_briefs(art.read_state(self.db),skills=self.d,mode="light")["edits"][0]
+        self.assertIn("原投影",r["brief"])
+        self.assertIn("用户只锁定楼梯位置",r["brief"])
+        self.assertEqual(r["mode"],"light")
+
+    def test_multiple_intents(self):
+        i,j=self.save(self.add(view="主镜"),self.add("房间",view="门外",select=False))
+        for vid,mode in ((i,"turn"),(j,"reverse")):
+            self.save(dict(op="mark",mark=dict(version=vid,kind="whole",text="看另一面",mode=mode)))
+        rows=art.revision_briefs(art.read_state(self.db),skills=self.d)["edits"]
+        self.assertEqual({r["key"]:r["mode"] for r in rows},{"front":"turn","房间":"reverse"})
+        r=next(r for r in rows if r["key"]=="房间")
+        self.assertIn("候选",r["brief"])
+        self.assertNotIn("方位与可见面为门外",r["brief"])
+        self.assertIn("反拍",r["brief"])
+
+    def test_no_old_or_unrelated_resolution(self):
+        a=self.save(self.add())[0]
+        b=self.save(self.add(parent=a))[0]
+        peer=self.save(self.add(parent=a,select=False))[0]
+        mark=self.save(dict(op="mark",mark=dict(kind="note",version=b,text="换色")))[0]
+        for bad in (a,peer):
+            with self.assertRaises(ValueError):
+                self.save(dict(op="resolve",id=mark,result=bad))
+        child=self.save(self.add(parent=b))[0]
+        grand=self.save(self.add(parent=child))[0]
+        self.save(dict(op="resolve",id=mark,result=grand))
+
+
+    def test_director_focus(self):
+        req=dict(mode="light",goal="夜间营业",sources={"A":"空间"})
+        plain=art.guide(req,self.d)
+        path=self.d/art.NAME
+        (path/"references").mkdir(parents=True)
+        (path/"SKILL.md").write_text("name: "+art.NAME,encoding="utf8")
+        for name in art.modules("light"):
+            (path/"references"/(name+".md")).write_text(name,encoding="utf8")
+        integrated=art.guide(req,self.d)
+        self.assertNotEqual(integrated["brief"],plain["brief"])
+        self.assertIn("高光",integrated["brief"])
+        tailored=art.guide(dict(req,direction="只重算窗左铜铃反射"),self.d)
+        self.assertIn("只重算窗左铜铃反射",tailored["brief"])
+        self.assertNotIn("高光",tailored["brief"])
+        self.assertFalse(tailored["submitted"])
+
+
+    def test_share_labels(self):
+        for n,key in enumerate(("C:/example/source.png",r"C:\private\a",r"\\host\folder\a","/home/me","//host/home")):
+            self.save(self.add(key))
+            dest=self.d/str(n)
+            with self.assertRaises(ValueError):
+                art.bundle(self.db,art.read_state(self.db),dest,[key])
+            self.assertFalse(dest.exists())
+        self.save(self.add("钟/主图"))
+        art.bundle(self.db,art.read_state(self.db),self.d/"ok",["钟/主图"])
+        self.assertEqual(art.inspect_bundle(self.d/"ok")["count"],1)
+
+
+    def test_draft_validation_and_rescue(self):
+        t=art.mutate(self.db,"begin",base=0)
+        bad=self.add(group="gear",anchors={"top":.9,"base":.1})
+        with self.assertRaises(ValueError):
+            art.mutate(self.db,"apply",task=t["task"],stamp=t["stamp"],ops=[bad],folder=self.d)
+        st=art.snapshot(self.db,t["task"])
+        self.assertFalse(st["state"]["items"])
+        # Simulate an existing ledger from before anchor validation.
+        good=self.save(self.add(group="gear"))[0]
+        raw=art.read_state(self.db)
+        raw["items"][good]["anchors"]=bad["anchors"]
+        self.db.execute("UPDATE tasks SET body=? WHERE id=?",(art.pack(raw),t["task"]))
+        snap=art.snapshot(self.db,t["task"])
+        self.assertTrue(snap["warnings"])
+        art.retrieve(self.db,snap["state"],good,self.d/"rescue.png")
+        self.assertEqual((self.d/"rescue.png").read_bytes(),PNG)
+        art.mutate(self.db,"apply",task=t["task"],stamp=snap["stamp"],folder=self.d,
+                   ops=[self.add(parent=good,group="gear",anchors={"top":.1,"base":.9})])
+        self.assertFalse(art.snapshot(self.db,t["task"])["warnings"])
+
+    def test_stale_actions_and_state_stamp(self):
+        t=art.mutate(self.db,"begin",base=0)
+        task=t["task"]
+        update=art.mutate(self.db,"apply",task=task,stamp=t["stamp"],ops=[self.add()],folder=self.d)
+        for cmd in ("cancel","fail","progress","resume"):
+            for stamp in (None,t["stamp"]):
+                with self.assertRaises(ValueError):
+                    art.mutate(self.db,cmd,task=task,stamp=stamp)
+        progress=art.mutate(self.db,"progress",task=task,stamp=update["stamp"],note="看图")
+        self.assertNotEqual(progress["stamp"],update["stamp"])
+        with self.assertRaises(ValueError):
+            art.mutate(self.db,"cancel",task=task,stamp=update["stamp"])
+        failed=art.mutate(self.db,"fail",task=task,stamp=progress["stamp"])
+        resumed=art.mutate(self.db,"resume",task=task,stamp=failed["stamp"])
+        self.assertNotEqual(resumed["stamp"],update["stamp"])
+        self.assertEqual(art.snapshot(self.db,task)["stamp"],resumed["stamp"])
+        art.mutate(self.db,"cancel",task=task,stamp=resumed["stamp"])
+
+
+    def test_directional_evidence(self):
+        req=dict(goal="摇柄侧",mode="turn",projection=dict(
+            eye=[1,0,0],up=[0,0,1],vectors={"蜡封":[0,-1,0],"摇柄":[1,0,0]}))
+        data=art.guide(req,self.d)["axes_check"]
+        self.assertEqual(data["蜡封"]["right"],-1)
+        self.assertEqual(data["蜡封"]["toward"],0)
+        self.assertEqual(data["摇柄"]["projected_fraction"],0)
+        req["projection"]["eye"]=[0,0,1]
+        with self.assertRaises(ValueError):
+            art.guide(req,self.d)
+
+
+    def test_clean_light_brief(self):
+        src=self.save(self.add("厅",view="主镜"))[0]
+        mark=self.save(dict(op="mark",mark=dict(kind="whole",version=src,text="台灯保留暖色")))[0]
+        packet=art.revision_briefs(art.read_state(self.db),skills=self.d,mode="light")["edits"][0]
+        self.assertIn("整图改光",packet["brief"])
+        for token in (src,mark[:8],"[]","整张重画"):
+            self.assertNotIn(token,packet["brief"])
+        self.assertEqual(packet["notes"],[mark])
+        self.assertEqual(packet["version"],src)
+
+
+    def test_linked_model_and_snapshot(self):
+        self.save(self.add("稿"),dict(op="link",key="艇",artifact="v1",uses=["稿"]))
+        self.save(dict(op="link",key="坞",artifact="坞1",uses=["稿","艇"]),
+                  dict(op="link",key="镜头",artifact="cam",uses=["坞"]))
+        self.save(dict(op="link",key="艇",artifact="v2",uses=["稿"]))
+        self.assertEqual(art.snapshot(self.db)["review"],{"坞":["艇"],"镜头":["坞"]})
+        self.assertFalse(art.snapshot(self.db,revision=2)["review"])
+        self.save(dict(op="link",key="坞",artifact="坞2",uses=["稿","艇"]))
+        self.assertEqual(art.snapshot(self.db)["review"],{"镜头":["坞"]})
+        art.mutate(self.db,"revert",base=4,revision=2)
+        self.assertFalse(art.snapshot(self.db)["review"])
+
+    def test_reject_cycle_and_unknown_source(self):
+        self.save(self.add("稿"),dict(op="link",key="转子",artifact="v",uses=["稿"]))
+        self.save(dict(op="link",key="风扇",artifact="v",uses=["转子"]))
+        for source in ("转子","风扇","不存在"):
+            with self.assertRaises(ValueError):
+                self.save(dict(op="link",key="转子",artifact="w",uses=[source]))
+        self.assertEqual(art.current(self.db),2)
+
+    def test_scoped_model_edits(self):
+        body=dict(op="link",key="艇",artifact="v1",uses=["稿"],parts={"右支架":"1","材质":"A"})
+        self.save(self.add("稿"),body)
+        self.save(dict(op="link",key="右镜",artifact="shot",uses=["艇"],watch={"艇":["右支架"]}),
+                  dict(op="link",key="颜色",artifact="test",uses=["艇"],watch={"艇":["材质"]}),
+                  dict(op="link",key="总览",artifact="all",uses=["艇"]))
+        self.save(dict(body,artifact="重存"))
+        self.assertFalse(art.snapshot(self.db)["review"])
+        self.save(dict(body,parts={"右支架":"1","材质":"B"}))
+        self.assertEqual(art.snapshot(self.db)["review"],{"颜色":["艇"],"总览":["艇"]})
+        self.save(dict(body,parts={"右支架":"2","材质":"A"}))
+        self.assertEqual(art.snapshot(self.db)["review"],{"右镜":["艇"],"总览":["艇"]})
+        self.save(dict(body,parts={"材质":"A"}))
+        self.assertIn("右镜",art.snapshot(self.db)["review"])
+        self.assertIn("右支架",art.snapshot(self.db)["changes"]["右镜"]["艇"])
+        with self.assertRaises(ValueError):
+            self.save(dict(op="link",key="错",artifact="x",uses=["艇"],watch={"艇":["缺失"]}))
+
+    def test_propagate_image_through_model_chain(self):
+        self.save(self.add(),dict(op="link",key="M",artifact="m",uses=["front"]),
+                  dict(op="link",key="L",artifact="l",uses=["M"]))
+        self.save(self.add())
+        self.assertEqual(art.snapshot(self.db)["review"],{"M":["front"],"L":["M"]})
+        with self.assertRaises(ValueError):
+            self.save(dict(op="link",key="bad",artifact="v",uses=["front"],watch={"M":["a"]}))
+
+
+    def test_model_only_and_preserve_upstream(self):
+        self.save(dict(op="link",key="资产",uses=[],artifact="v1",parts={"形体":"A"}))
+        self.save(dict(op="link",key="实例",uses=["资产"],artifact="旧摆位"))
+        self.save(dict(op="link",key="镜头",uses=["实例"],artifact="旧画面"))
+        self.save(dict(op="link",key="资产",artifact="v2",parts={"形体":"B"}))
+        self.save(dict(op="link",key="实例",artifact="新摆位"))
+        self.assertEqual(art.snapshot(self.db)["review"],{"实例":["资产"],"镜头":["实例"]})
+        self.save(dict(op="link",key="实例",artifact="新摆位",uses=["资产"]))
+        self.assertEqual(art.snapshot(self.db)["review"],{"镜头":["实例"]})
+        with self.assertRaises(ValueError):
+            self.save(dict(op="link",key="实例",artifact="新摆位",watch={"资产":["形体"]}))
+
+    def test_bind_legacy_keeps_stale_image(self):
+        self.save(self.add(),dict(op="link",key="M",uses=["front"],artifact="v1"),
+                  dict(op="link",key="S",uses=["front"],artifact="s1"))
+        self.save(self.add())
+        self.save(dict(op="bind",key="S",uses=["M"]))
+        st=art.snapshot(self.db)
+        self.assertEqual(st["review"]["S"],["M","front"])
+        self.assertEqual(st["state"]["links"]["S"]["artifact"],"s1")
+        with self.assertRaises(ValueError):
+            self.save(dict(op="bind",key="M",uses=["S"]))
+        with self.assertRaises(ValueError):
+            self.save(dict(op="bind",key="S",uses=["M"]))
+        with self.assertRaises(ValueError):
+            self.save(dict(op="bind",key="S",uses=["front"]))
+
+
+    def test_checked_model_report(self):
+        model=self.d/"a.blend"
+        model.write_bytes(b"offline input")
+        data=dict(sha256=art.sha(model.read_bytes()),source=model.name,parts={"body/geometry":"a"*64},
+                  covered=["body"],uncovered=[])
+        path=self.d/"asset-review.json"
+        path.write_text(json.dumps(data),encoding="utf8")
+        link=dict(op="link",key="body",uses=[],report=path.name,blend=model.name)
+        self.save(link,dict(op="link",key="shot",artifact="A",uses=["body"]))
+        self.assertEqual(art.read_state(self.db)["links"]["body"]["parts"],dict(data["parts"],**{"@file":data["sha256"]}))
+        model.write_bytes(b"new input")
+        with self.assertRaises(ValueError):
+            self.save(link)
+        data.update(sha256=art.sha(model.read_bytes()))
+        path.write_text(json.dumps(data),encoding="utf8")
+        self.save(link)
+        self.assertIn("shot",art.snapshot(self.db)["review"])
+        data.update(uncovered=["fan"])
+        path.write_text(json.dumps(data),encoding="utf8")
+        self.save(link)
+        self.assertIn("shot",art.snapshot(self.db)["review"])
+
+    def test_unexpected_report_mix(self):
+        with self.assertRaises(ValueError):
+            self.save(dict(op="link",key="x",artifact="v",uses=[],report="ignored"))
+
+
+    def test_changed_material_only_reaches_watched_shot(self):
+        model=self.d/"a.blend"
+        path=self.d/"asset-review.json"
+        link=dict(op="link",key="body",uses=[],report=path.name,blend=model.name)
+        def submit(value):
+            model.write_bytes(value.encode())
+            data=dict(sha256=art.sha(model.read_bytes()),source=model.name,parts={"body/geometry":"a"*64},
+                      signals={"material/coat":value*64},covered=["body"],uncovered=[])
+            path.write_text(json.dumps(data),encoding="utf8")
+            self.save(link)
+        submit("a")
+        self.save(dict(op="link",key="shot",artifact="A",uses=["body"],watch={"body":["material/coat"]}),
+                  dict(op="link",key="collision",artifact="B",uses=["body"],watch={"body":["body/geometry"]}))
+        submit("b")
+        self.assertEqual(set(art.snapshot(self.db)["review"]),{"shot"})
+        with self.assertRaises(ValueError):
+            self.save(dict(link,extra={"material/coat":"c"*64}))
+
+
+    def test_unexplained_digest_with_identical_appearance_needs_review(self):
+        model=self.d/"a.blend"
+        path=self.d/"asset-review.json"
+        link=dict(op="link",key="room",uses=[],report=path.name,blend=model.name)
+        def save(payload):
+            model.write_bytes(payload)
+            audit=dict(sha256=art.sha(payload),source=model.name,parts={"body/geometry":"a"*64},
+                       signals={"camera/hero":"b"*64},covered=["body"],uncovered=[])
+            path.write_text(json.dumps(audit),encoding="utf8")
+            self.save(link)
+        save(b'Start')
+        self.save(dict(op="link",key="shot",uses=["room"],artifact="A"))
+        save(b'Start')
+        self.assertFalse(art.snapshot(self.db)["review"])
+        save(b'New file')
+        self.assertIn("shot",art.snapshot(self.db)["review"])
+        save(b'New file')
+        self.assertIn("shot",art.snapshot(self.db)["review"])
 
 
 if __name__=="__main__":

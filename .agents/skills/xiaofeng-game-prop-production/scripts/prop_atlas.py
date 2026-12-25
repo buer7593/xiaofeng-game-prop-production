@@ -140,6 +140,7 @@ def check_atlas(spec, parts):
         raise ValueError("没有选中任何图集成员")
     chunks, labels, islands, members, seen = [], [], [], [], {}
     island_base = 0
+    spans, reused = [], {}
     for p in parts:
         uv = np.asarray(p["uv"], dtype=float)
         if (uv.shape != (len(p["faces"]), 3, 2) or not len(uv) or
@@ -157,8 +158,11 @@ def check_atlas(spec, parts):
                 if seen[name] != current:
                     raise ValueError(f"声明复用但 UV 不同：{name}")
                 row["reuse_of"] = name
+                spans.append(reused[name])
                 continue
             seen[name] = current
+            reused[name] = (len(labels),len(uv))
+        spans.append((len(labels),len(uv)))
         chunks.append(uv)
         labels.extend([dict(object=p["object"], face=int(face)) for face in p["faces"]])
         groups = unwrap_groups(uv, p["indices"])
@@ -173,6 +177,13 @@ def check_atlas(spec, parts):
     close = [] if overlap else small_gaps(px, np.array(islands), gap)
     mask = np.zeros((h, w), dtype=bool)
     missed = [i for i, t in enumerate(px) if not cover(mask, t)]
+    sampled = np.ones(len(uv), dtype=bool)
+    sampled[missed] = False
+    missing_members = []
+    for row, (start, count) in zip(members, spans):
+        row["sampled_triangles"] = int(sampled[start:start+count].sum())
+        if not row["sampled_triangles"]:
+            missing_members.append(row["object"])
     pct = float(mask.mean() * 100)
     return dict(name=spec["name"], uv=spec["uv"], size=[w, h], members=members,
                 unique_islands=len(set(islands)), coverage_pct=pct, min_coverage_pct=floor,
@@ -183,4 +194,5 @@ def check_atlas(spec, parts):
                 gap_examples=[[labels[i], labels[k], dist] for i, k, dist in close],
                 outside=[labels[i] for i in outside[:16]], zero_area=[labels[i] for i in flat[:16]],
                 unsampled=len(missed), unsampled_examples=[labels[i] for i in missed[:16]],
-                passed=not (overlap or close or len(flat) or len(outside)) and pct >= floor)
+                unsampled_members=missing_members,
+                passed=not (missing_members or overlap or close or len(flat) or len(outside)) and pct >= floor)
