@@ -1,6 +1,6 @@
 # 小风游戏道具制作与验收
 
-面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.11.1**。
+面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.11.2**。
 
 支持[自主原画](.agents/skills/xiaofeng-game-prop-production/references/道具原画.md)、[多视图和圈注返修](.agents/skills/xiaofeng-game-prop-production/references/原画制作.md)与[原画版本与返修记录](.agents/skills/xiaofeng-game-prop-production/references/原画记录.md)。在 Codex 里直接给出原图、标注或修改意见即可。已有参考图提示词技能时按需读取，单独安装也能使用。无需固定图数、项目表单或建模。原画工具使用 Python 3.11+ 和 Pillow。工具只负责准备指令与本地文件，由具备图像能力的宿主按用户要求执行生成。
 
@@ -81,3 +81,7 @@ Substance 3D Painter 后台队列由使用环境另行提供。贴图制作与�
 ## 2.11.1 更新
 
 [制作资料随版本归位](.agents/skills/xiaofeng-game-prop-production/references/制作全流程.md#制作资料随版本归位)。不再单设「制作记录」目录。配方、脚本输入、核验数据和补交的报告跟随对应产出，整理存量时先验证引用和保留位置，再清理重复文件。
+
+## 2.11.2 更新
+
+工具环境和缓存必须放在项目目录外。默认不生成压缩包，直接交付对应版本的实体文件。 只有用户明确要求或交付规范要求单一压缩包时才打包。具体路径、依赖检查和验收规则见[工具环境与打包](.agents/skills/xiaofeng-game-prop-production/references/制作全流程.md#工具环境与打包)。
