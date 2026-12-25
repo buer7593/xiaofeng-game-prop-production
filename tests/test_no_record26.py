@@ -1,4 +1,4 @@
-"""Exercise only the case-registration switch, with a stubbed exporter."""
+"""Exercise backend selection and case registration with a stubbed exporter."""
 import contextlib
 import importlib.util
 import io
@@ -14,6 +14,29 @@ scripts=next((Path(__file__).resolve().parents[1]/'.agents/skills').glob('xiaofe
 spec=importlib.util.spec_from_file_location("test_cli_tools",scripts/'prop_tools.py')
 tools=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tools)
+
+
+class BackendLocation(unittest.TestCase):
+    def test_direct_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            runner = root / "backend/run_blender_task.py"
+            runner.parent.mkdir()
+            runner.touch()
+            self.assertEqual(tools.backend_root(root), root)
+
+    def test_missing_or_ambiguous_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with self.assertRaises(ValueError):
+                tools.backend_root(root)
+            for name in ("Blender-One", "Blender-Two"):
+                runner = root / "Unity" / name / "backend/run_blender_task.py"
+                runner.parent.mkdir(parents=True)
+                runner.touch()
+            with self.assertRaises(ValueError):
+                tools.backend_root(root)
+            self.assertEqual(tools.backend_root(runner.parent.parent), runner.parent.parent)
 
 
 class NoRecord(unittest.TestCase):

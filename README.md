@@ -34,7 +34,7 @@
 python -B scripts/prop_tools.py validate model.glb check-output
 ```
 
-更多参数见[验收用法](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md)。Blender 实测版本为 5.3.1。工具包不预设本机路径。`topology`、`preview`、`export` 和 `repair` 需要用 `--toolbox` 指定含 `backend/run_blender_task.py` 的可信后台目录。可用 `--blender` 指定 Blender 程序。`validate` 和 `unity-plan` 可独立运行。
+更多参数见[验收用法](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md)。Blender 实测版本为 5.3.1。工具包不预设本机路径。`topology`、`preview`、`export` 和 `repair` 需要用 `--toolbox` 指定可信的后台目录，其下应有 `backend/run_blender_task.py`。也可沿用已配置的工具箱根目录，详见验收用法。可用 `--blender` 指定 Blender 程序。`validate` 和 `unity-plan` 可独立运行。
 
 Substance 3D Painter 后台队列由使用环境另行提供。贴图制作与回贴检查见[图集制作](.agents/skills/xiaofeng-game-prop-production/references/atlas.md)。
 

@@ -30,10 +30,13 @@ Thumbs.db
 .agents/skills/xiaofeng-game-prop-production/**/__pycache__/
 .agents/skills/xiaofeng-game-prop-production/**/*.pyc
 
-# Keep local integration files and working data out of the public package
+# Local extensions and project data
 **/scripts/*_security.mjs
 **/scripts/*_security.py
 **/LOCAL-*.md
+*.sqlite
+*.sqlite3
+*.sqlite3-*
 **/node_modules/
 *.fbx
 *.blend[0-9]*

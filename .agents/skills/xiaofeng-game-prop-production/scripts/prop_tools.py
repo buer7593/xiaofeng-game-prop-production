@@ -94,7 +94,7 @@ def main():
     parser.add_argument("--match", type=Path, help="Preview only: lock to a prior 2.2 render.json")
     parser.add_argument("input", type=Path)
     parser.add_argument("out", type=Path, help="A new directory")
-    parser.add_argument("--toolbox", type=Path, help="Trusted toolbox root for Blender backend tasks")
+    parser.add_argument("--toolbox", type=Path, help="Trusted Blender backend directory or toolbox root")
     parser.add_argument("--blender", default="C:/Program Files/Blender Foundation/Blender 5.3/blender.exe")
     parser.add_argument("--no-record", action="store_true", help="Skip local asset case recording")
     args = parser.parse_args()
@@ -111,10 +111,8 @@ def main():
     require(src.is_file() and src.suffix.lower() == suffix, f"Expected {suffix}")
     if action != "validate":
         if args.toolbox is None:
-            parser.error(f"{action} requires --toolbox pointing to a trusted toolbox root")
+            parser.error(f"{action} requires --toolbox pointing to a trusted backend or toolbox root")
         root = backend_root(args.toolbox)
-        require((root / "backend/run_blender_task.py").is_file(),
-                "Missing Blender backend. Set --toolbox to the toolbox root.")
     out.mkdir(parents=True, exist_ok=False)
     if action == "topology":
         before = digest(src)
