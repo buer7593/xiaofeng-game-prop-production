@@ -21,10 +21,13 @@ def overlap_examples(uv, cap=16):
     pairs = []
     for i, ids in neighbours(uv):
         p = np.concatenate((np.broadcast_to(uv[i], (len(ids), 3, 2)), uv[ids]), axis=1)
-        axes = (p - p[:, [1, 2, 0, 4, 5, 3]])[:, :, ::-1] * [-1, 1]
-        dot = (p - p[:, :1]) @ axes.transpose(0, 2, 1)
-        a, b = dot[:, :3], dot[:, 3:]
-        hit = ((a.max(1) > b.min(1)) & (b.max(1) > a.min(1))).all(1)
+        # 每条分离轴以自己的边端点为原点。共享端点的投影严格为零，
+        # 避免矩阵乘加误把同一四边面的两片三角形判成微叠，不放宽容差。
+        edge = p[:, [1, 2, 0, 4, 5, 3]] - p
+        offset = p[:, None, :, :] - p[:, :, None, :]
+        side = offset[..., 1]*edge[:, :, 0, None] - offset[..., 0]*edge[:, :, 1, None]
+        a, b = side[:, :, :3], side[:, :, 3:]
+        hit = ((a.max(2) > b.min(2)) & (b.max(2) > a.min(2))).all(1)
         for j in ids[hit]:
             pairs.append([i, int(j)])
             if len(pairs) == cap:
@@ -32,25 +35,31 @@ def overlap_examples(uv, cap=16):
     return pairs
 
 
+def _near(a, b):
+    edge = np.roll(b, -1, axis=1) - b
+    diff = a[:, :, None, :] - b[:, None, :, :]
+    seg = edge[:, None, :, :]
+    t = (diff * seg).sum(-1) / np.maximum((seg * seg).sum(-1), 1e-30)
+    offset = diff - np.clip(t, 0, 1)[..., None] * seg
+    return np.sqrt((offset * offset).sum(-1).min(axis=(1, 2)))
+
+
+def edge_distances(a, b):
+    """无交叠三角形之间的双向顶点到边距离，支持成批比较。"""
+    return np.minimum(_near(a, b), _near(b, a))
+
+
 def small_gaps(px, islands, limit, cap=16):
     """无交叠时，三角形最短距是其中一方顶点到另一方边的距离。"""
     if not limit:
         return []
-    def near(a, b):
-        edge = np.roll(b, -1, axis=1) - b
-        diff = a[:, :, None, :] - b[:, None, :, :]
-        seg = edge[:, None, :, :]
-        t = (diff * seg).sum(-1) / np.maximum((seg * seg).sum(-1), 1e-30)
-        offset = diff - np.clip(t, 0, 1)[..., None] * seg
-        return np.sqrt((offset * offset).sum(-1).min(axis=(1, 2)))
-
     bad = []
     for i, ids in neighbours(px, limit):
         ids = ids[islands[ids] != islands[i]]
         if not len(ids):
             continue
         a, b = px[i:i+1], px[ids]
-        ds = np.minimum(near(a, b), near(b, a))
+        ds = edge_distances(a, b)
         for k in np.flatnonzero(ds + 1e-7 < limit):
             bad.append((i, int(ids[k]), float(ds[k])))
             if len(bad) == cap:
@@ -101,7 +110,7 @@ def unwrap_groups(tri, indices):
     return [find(i) for i in range(len(tri))]
 
 
-def mapping_stats(px, world):
+def mapping_stats(px, world, *, weighted=False):
     # 切平面中的两条边建立局部坐标，给出按源文件世界单位计的密度与形变。
     e, f = (world[:, k] - world[:, 0] for k in (1, 2))
     twice = np.linalg.norm(np.cross(e, f), axis=1)
@@ -116,14 +125,35 @@ def mapping_stats(px, world):
     values = np.linalg.svd(np.linalg.solve(basis, offsets), compute_uv=False)
     ratio = values[:, 0] / np.maximum(values[:, 1], 1e-12)
     density = np.sqrt(np.abs(np.linalg.det(offsets)) / twice)
-    return dict(density_px_per_unit_median=float(np.median(density)),
-                stretch_p95=float(np.percentile(ratio, 95)), stretch_max=float(max(ratio)),
-                worst_triangle=int(np.argmax(ratio)))
+    stats = dict(density_px_per_unit_median=float(np.median(density)),
+                 stretch_p95=float(np.percentile(ratio, 95)), stretch_max=float(max(ratio)),
+                 worst_triangle=int(np.argmax(ratio)))
+    if weighted:
+        def quantile(values, q):
+            ids = np.argsort(values)
+            acc = np.cumsum(twice[ids])
+            return float(values[ids[np.searchsorted(acc, acc[-1]*q)]])
+        low = quantile(density, .1)
+        stats["surface_weighted"] = dict(stretch_p95=quantile(ratio, .95),
+                                         density_p90_p10=quantile(density, .9)/low if low else None)
+    return stats
 
 
 def signature(uv):
     # 只豁免明示复用且 UV 三角形集合一致的副本，允许绕序变化。
     return sorted(tuple(sorted(map(tuple, t))) for t in uv)
+
+
+def sampled_members(members, spans, count_triangles, missed):
+    """复用副本共享母件占图。面级漏采和整件未命中分开报告。"""
+    sampled = np.ones(count_triangles, dtype=bool)
+    sampled[missed] = False
+    missing_members = []
+    for row, (start, count) in zip(members, spans):
+        row["sampled_triangles"] = int(sampled[start:start+count].sum())
+        if not row["sampled_triangles"]:
+            missing_members.append(row["object"])
+    return missing_members
 
 
 def check_atlas(spec, parts):
@@ -177,13 +207,7 @@ def check_atlas(spec, parts):
     close = [] if overlap else small_gaps(px, np.array(islands), gap)
     mask = np.zeros((h, w), dtype=bool)
     missed = [i for i, t in enumerate(px) if not cover(mask, t)]
-    sampled = np.ones(len(uv), dtype=bool)
-    sampled[missed] = False
-    missing_members = []
-    for row, (start, count) in zip(members, spans):
-        row["sampled_triangles"] = int(sampled[start:start+count].sum())
-        if not row["sampled_triangles"]:
-            missing_members.append(row["object"])
+    missing_members = sampled_members(members, spans, len(uv), missed)
     pct = float(mask.mean() * 100)
     return dict(name=spec["name"], uv=spec["uv"], size=[w, h], members=members,
                 unique_islands=len(set(islands)), coverage_pct=pct, min_coverage_pct=floor,

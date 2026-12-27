@@ -1,6 +1,6 @@
 # 小风游戏道具制作与验收
 
-面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.11.2**。
+面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.14.1**。
 
 支持[自主原画](.agents/skills/xiaofeng-game-prop-production/references/道具原画.md)、[多视图和圈注返修](.agents/skills/xiaofeng-game-prop-production/references/原画制作.md)与[原画版本与返修记录](.agents/skills/xiaofeng-game-prop-production/references/原画记录.md)。在 Codex 里直接给出原图、标注或修改意见即可。已有参考图提示词技能时按需读取，单独安装也能使用。无需固定图数、项目表单或建模。原画工具使用 Python 3.11+ 和 Pillow。工具只负责准备指令与本地文件，由具备图像能力的宿主按用户要求执行生成。
 
@@ -36,7 +36,7 @@ python -B scripts/prop_tools.py validate model.glb check-output
 
 更多参数见[验收用法](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md)。Blender 实测版本为 5.3.1。工具包不预设本机路径。`topology`、`preview`、`export` 和 `repair` 需要用 `--toolbox` 指定可信的后台目录，其下应有 `backend/run_blender_task.py`。也可沿用已配置的工具箱根目录，详见验收用法。可用 `--blender` 指定 Blender 程序。`validate` 和 `unity-plan` 可独立运行。
 
-Substance 3D Painter 后台队列由使用环境另行提供。贴图制作与回贴检查见[图集制作](.agents/skills/xiaofeng-game-prop-production/references/atlas.md)。
+默认按[贴图分区与精修](.agents/skills/xiaofeng-game-prop-production/references/贴图分区与精修.md)采用 E 自主混合。大模型按原画和实际效果选择保留、替换、重画或混合。脚本或 Blender Texture Paint 可负责定位和绘制，可编辑分层用 Ucupaint，程序材质可选 Designer 或 Material Maker，局部 AI 可选 Krita AI 或 ComfyUI。按需使用已获授权的环境，不要求全部安装或调用。贴图制作与回贴检查见[图集制作](.agents/skills/xiaofeng-game-prop-production/references/atlas.md)。
 
 [外部生成](.agents/skills/xiaofeng-game-prop-production/references/外部生成与接收.md)按需启用。Tripo 仅使用官方 Studio MCP 个人积分。先做离线评估，实际建模、上传与扣费须在用户确认范围内。旧开发者接口已停用。可按需使用[分件与局部返工](.agents/skills/xiaofeng-game-prop-production/references/分件制作.md)。仓库不包含账户配置、访问凭据或示例模型。
 
@@ -85,3 +85,21 @@ Substance 3D Painter 后台队列由使用环境另行提供。贴图制作与�
 ## 2.11.2 更新
 
 工具环境和缓存必须放在项目目录外。默认不生成压缩包，直接交付对应版本的实体文件。 只有用户明确要求或交付规范要求单一压缩包时才打包。具体路径、依赖检查和验收规则见[工具环境与打包](.agents/skills/xiaofeng-game-prop-production/references/制作全流程.md#工具环境与打包)。
+
+## 2.14.1 更新
+
+贴图默认沿用 E 自主混合。分层使用 Blender 的 Ucupaint。仅当用户明确要求转成 Substance 3D Painter（SP）工程或交付 `.spp` 时，才为指定成果另存转换副本。只要求可编辑、提供旧样例或询问能否转换均不启动 SP。大模型可只用一个来源，按画面决定工具、步骤、参数和混合比例。
+
+## 2.14.0 更新
+
+[生产副本和 UV 复核](.agents/skills/xiaofeng-game-prop-production/references/生产复核.md)区分修形减面、只改贴图、仅重排和重拆缝。支持同位截面、实际切边差异、直条目标、成对密度与净距、逐角贴图回接。多级缩图对比同时报告局部新增风险和未采样小面。可用保存的相机或测试角度采样。对照材料可交由[独立盲评](.agents/skills/xiaofeng-game-prop-production/references/独立盲评.md)，观感与技术证据分阶段审核。最终选择归人工。
+
+Python 3.11+，复用 NumPy 与 Pillow。仅抓取源文件时需要 Blender 后台底座。在技能目录用 `python -B scripts/production.py --help`、`python -B scripts/mip_review.py --help` 与 `python -B scripts/blind_review.py --help` 查看参数。离线比较不等同于引擎验收。
+
+## 2.13.0 更新
+
+E 自主混合让模型按参考图、现有工程和回贴效果选材。无需多套方案或固定参数。已有图案位置错误时可先校正或单独重画。可选的 `texture_regions.py mix` 支持给不同基础色指定相对权重图，保留未覆盖区域。用法和边界见[贴图分区与精修](.agents/skills/xiaofeng-game-prop-production/references/贴图分区与精修.md)。
+
+## 2.12.0 更新
+
+让模型按原画、现有成果和上模差异选择贴图工具、次序与参数。新增可选的离线交接工具 `scripts/texture_regions.py`，支持生成灰度蒙版、按选区回填差值和检查越界。工具使用 NumPy 和 Pillow，不启动宿主或推理服务。

@@ -1,4 +1,4 @@
 interface:
   display_name: "小风游戏道具制作与验收"
-  short_description: "原创道具与多视图原画、建模、贴图、局部返修和版本对照"
+  short_description: "游戏道具原画与低模。贴图默认 E 自主混合，分层用 Ucupaint，仅按明确要求转 SP"
   default_prompt: "用 $xiaofeng-game-prop-production 根据本次目标自主创作或修改，保留指定的设计与版本，只交付本次需要的结果。"
