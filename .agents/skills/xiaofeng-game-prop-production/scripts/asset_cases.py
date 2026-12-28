@@ -376,6 +376,7 @@ def find(query="",root=None,approved=False,check=False):
         rules=local_exclusions(root)
         latest,aspects,usage_map,times=opinions(con,rules)
         revision,at=con.execute("SELECT seq,at FROM history ORDER BY seq DESC LIMIT 1").fetchone() or (0,None)
+        terms=query.casefold().split()
         for row in con.execute("SELECT id,body FROM cases ORDER BY rowid DESC"):
             key=row["id"]
             d=json.loads(row["body"])
@@ -387,8 +388,7 @@ def find(query="",root=None,approved=False,check=False):
             fields={k:encode(d.get(k,"")).casefold() for k in (
                 "id","asset","category","version","scope","group","method","variant","project",
                 "parts","reason","review","evidence","tech","camera","uv","feedback","aspects",
-                "usage_reason","device","performance","lighting","issues","kind","related","geometry_id","shot","interaction")}
-            terms=query.casefold().split()
+                "usage_reason","device","performance","lighting","issues","kind","related","geometry_id","shot","interaction")} if terms else {}
             if not all(any(term in value for value in fields.values()) for term in terms):
                 continue
             d["matches"]=[k for k,v in fields.items() if any(term in v for term in terms)]

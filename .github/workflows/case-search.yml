@@ -1,0 +1,18 @@
+name: Case search
+on:
+  pull_request:
+    paths:
+      - '.agents/skills/xiaofeng-game-prop-production/scripts/asset_cases.py'
+      - 'tests/test_cases26.py'
+      - '.github/workflows/case-search.yml'
+permissions:
+  contents: read
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tests -p test_cases26.py
