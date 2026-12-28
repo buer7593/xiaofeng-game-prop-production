@@ -1,6 +1,7 @@
 """Offline case fixtures. Never connect to a user's library."""
 import tempfile
 import unittest
+from unittest.mock import patch
 import importlib.util
 import json
 from pathlib import Path
@@ -32,6 +33,19 @@ class CaseTests(unittest.TestCase):
 
     def one(self,query=''):
         return cb.find(query,self.db,check=True)[0]
+
+    def test_blank_search_skips_index_text_but_keeps_case_metadata(self):
+        key = self.add(asset="Lamp 灯具")
+        cb.feedback(key, "认可", "局部检查", self.db, scopes=["材质"])
+        with patch.object(cb, "encode", side_effect=AssertionError("unexpected search encoding")):
+            expected = cb.find("", self.db)
+            self.assertEqual(cb.find(" \t\u3000", self.db), expected)
+            self.assertEqual(cb.summary(self.db)["cases"], 1)
+        self.assertEqual(expected[0]["matches"], [])
+        self.assertEqual(expected[0]["feedback"]["note"], "局部检查")
+        self.assertEqual(cb.find("lAMP 局部检查", self.db)[0]["id"], key)
+        self.assertIn("feedback", cb.find('"decision"', self.db)[0]["matches"])
+        self.assertEqual(cb.find("not-present", self.db), [])
 
     def test_issue_search_and_partial_approval(self):
         item=self.add()
