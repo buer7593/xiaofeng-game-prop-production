@@ -1,6 +1,6 @@
 # 小风游戏道具制作与验收
 
-面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.14.1**。
+面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.16.0**。
 
 支持[自主原画](.agents/skills/xiaofeng-game-prop-production/references/道具原画.md)、[多视图和圈注返修](.agents/skills/xiaofeng-game-prop-production/references/原画制作.md)与[原画版本与返修记录](.agents/skills/xiaofeng-game-prop-production/references/原画记录.md)。在 Codex 里直接给出原图、标注或修改意见即可。已有参考图提示词技能时按需读取，单独安装也能使用。无需固定图数、项目表单或建模。原画工具使用 Python 3.11+ 和 Pillow。工具只负责准备指令与本地文件，由具备图像能力的宿主按用户要求执行生成。
 
@@ -36,7 +36,7 @@ python -B scripts/prop_tools.py validate model.glb check-output
 
 更多参数见[验收用法](.agents/skills/xiaofeng-game-prop-production/references/验收用法.md)。Blender 实测版本为 5.3.1。工具包不预设本机路径。`topology`、`preview`、`export` 和 `repair` 需要用 `--toolbox` 指定可信的后台目录，其下应有 `backend/run_blender_task.py`。也可沿用已配置的工具箱根目录，详见验收用法。可用 `--blender` 指定 Blender 程序。`validate` 和 `unity-plan` 可独立运行。
 
-默认按[贴图分区与精修](.agents/skills/xiaofeng-game-prop-production/references/贴图分区与精修.md)采用 E 自主混合。大模型按原画和实际效果选择保留、替换、重画或混合。脚本或 Blender Texture Paint 可负责定位和绘制，可编辑分层用 Ucupaint，程序材质可选 Designer 或 Material Maker，局部 AI 可选 Krita AI 或 ComfyUI。按需使用已获授权的环境，不要求全部安装或调用。贴图制作与回贴检查见[图集制作](.agents/skills/xiaofeng-game-prop-production/references/atlas.md)。
+用户审核本版 UV 通过后，默认按[贴图分区与精修](.agents/skills/xiaofeng-game-prop-production/references/贴图分区与精修.md)采用 E 自主混合。大模型按原画和实际效果选择保留、替换、重画或混合。脚本或 Blender Texture Paint 可负责定位和绘制，可编辑分层用 Ucupaint，程序材质可选 Designer 或 Material Maker，局部 AI 可选 Krita AI 或 ComfyUI。按需使用已获授权的环境，不要求全部安装或调用。贴图制作与回贴检查见[图集制作](.agents/skills/xiaofeng-game-prop-production/references/atlas.md)。
 
 [外部生成](.agents/skills/xiaofeng-game-prop-production/references/外部生成与接收.md)按需启用。Tripo 仅使用官方 Studio MCP 个人积分。先做离线评估，实际建模、上传与扣费须在用户确认范围内。旧开发者接口已停用。可按需使用[分件与局部返工](.agents/skills/xiaofeng-game-prop-production/references/分件制作.md)。仓库不包含账户配置、访问凭据或示例模型。
 
@@ -85,6 +85,16 @@ python -B scripts/prop_tools.py validate model.glb check-output
 ## 2.11.2 更新
 
 工具环境和缓存必须放在项目目录外。默认不生成压缩包，直接交付对应版本的实体文件。 只有用户明确要求或交付规范要求单一压缩包时才打包。具体路径、依赖检查和验收规则见[工具环境与打包](.agents/skills/xiaofeng-game-prop-production/references/制作全流程.md#工具环境与打包)。
+
+## 2.16.0 自主绘制与可编辑返修
+
+贴图默认用 E 自主混合，正式制图在 Ucupaint 保留可独立修改的终稿层与蒙版。按部位判断是否需要[校准原画投射](.agents/skills/xiaofeng-game-prop-production/references/贴图分区与精修.md)，可以保留现有成果、局部重画或只撤回一处。仅明确要求转 SP 时另存副本。
+
+[UV 共用](.agents/skills/xiaofeng-game-prop-production/references/UV共用与审核.md)由模型结合图案、纹向、受光与后续单改需求决定。保留本版 UV 送审约定。可选的贴图核验区分遮挡、选区和扩色，排布报告区分释放的像素与主视面实得像素。没有固定的层数、工具清单、参数或混合比例。
+
+## 2.15.0 手游 UV 共用与审核
+
+原画先定母件、镜像、色差和独占图案，建模规划复用。白模初拆后核对完整岛、不同切分的同足迹和整数格偏移。每个图集整体排布，主面优先，复用组只排一次。[部件标记与操作](.agents/skills/xiaofeng-game-prop-production/references/UV共用与审核.md) 包含 `production.py candidates / pack / review`。在用户明确通过本次 UV 后才执行绘制、回贴和修复转移。贴图混合、局部回填与稀疏修复的命令已更新。现有 NumPy 可运行基础排布，可选 SciPy 用于全局精排。
 
 ## 2.14.1 更新
 

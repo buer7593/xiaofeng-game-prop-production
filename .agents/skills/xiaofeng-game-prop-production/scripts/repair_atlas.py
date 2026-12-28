@@ -1,5 +1,8 @@
-"""Pillow worker for repair_fbx.py. Relocate UV triangles on an integer texel lattice."""
+"""在整数像素网格上查找 UV 空位。仅在复核批准版本后回填原始纹素。"""
+import argparse
 from collections import Counter
+import hashlib
+from io import BytesIO
 import json
 import math
 from pathlib import Path
@@ -7,7 +10,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
-SIZE = 4096
+from repair_review import SIZE, approved_plan, make_plan
 
 
 def bounds(tri):
@@ -145,7 +148,7 @@ def verify(original, output, fixed, patches, poly, moved):
 
 
 def mip_diagnostics(original, output, poly, moved, moves):
-    """Box downsampling of RGB bytes for comparison only, not a device test."""
+    """仅做 RGB 字节盒式缩图对比，未在设备上实测。"""
     rows = []
     for level in range(1, 5):
         original, output = original.reduce(2), output.reduce(2)
@@ -159,34 +162,48 @@ def mip_diagnostics(original, output, poly, moved, moves):
     return rows
 
 
-def main(root):
-    data = json.loads((root / 'plan.json').read_text(encoding='utf-8'))
+def main(root, model, data, uv_approval=None, expected_id=None):
+    """两阶段均从原 UV 重算位移。无凭证时仅返回位置，不读取贴图或写出成品。"""
     poly = [[(x*SIZE, (1-y)*SIZE) for x, y in tri] for tri in data['uv']]
     moves = place(poly, choose_faces(poly, data['pairs']))
+    if uv_approval is not None:
+        plan = make_plan(data, moves)
+        review_id = approved_plan(uv_approval, model, plan)
+        if expected_id is not None and expected_id != review_id:
+            raise ValueError("执行期间 UV 审核版本已改变")
+    # 只用几何蒙版校验贴边和留白，待审时不接触原图像素。
     fixed, patches = safe_patches(poly, moves)
-    moved = list(poly)
-    import struct
-    def single(value):
-        return struct.unpack('f', struct.pack('f', value))[0]
-    for i, (dx, dy) in moves.items():
-        moved[i] = [(single(x+dx), SIZE-single(SIZE-y-dy)) for x, y in poly[i]]
+    if uv_approval is None:
+        return dict(moves=moves)
+
+    moved = [[(x*SIZE, (1-y)*SIZE) for x, y in tri] for tri in plan['uv']]
     peaks, mips = [], []
-    for src in sorted(root.glob('src_*.png')):
-        with Image.open(src) as im:
+    for i, expected in enumerate(data['textures']):
+        raw = (root / f'src_{i}.png').read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError("内嵌原图与修复预案不符")
+        with Image.open(BytesIO(raw)) as im:
             if im.mode != 'RGB' or im.size != (SIZE, SIZE) or im.format != 'PNG':
                 raise ValueError("Only RGB 4096 square PNG atlases are supported")
             out = im.copy()
             for box, dest, mask in patches:
                 out.paste(im.crop(box), dest, mask)
-            dst = root / src.name.replace('src_', 'dst_')
-            out.save(dst, compress_level=2)
+            dst = root / f'dst_{i}.png'
+            with dst.open('xb') as stream:
+                out.save(stream, format='PNG', compress_level=2)
             with Image.open(dst) as saved:
                 peaks.append(verify(im, saved, fixed, patches, poly, moved))
                 mips.append(mip_diagnostics(im, saved, poly, moved, moves))
-    result = dict(moves=moves, mip_box_centroid_rgb8=mips, max_abs_delta_255=max(peaks), per_texture_delta_255=peaks,
-                  samples_per_face=7, mip_level=0)
-    (root / 'transfer.json').write_text(json.dumps(result), encoding='utf-8')
+    return dict(moves=moves, review_id=review_id, mip_box_centroid_rgb8=mips,
+                max_abs_delta_255=max(peaks), per_texture_delta_255=peaks,
+                samples_per_face=7, mip_level=0)
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]))
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('root', type=Path)
+    cli.add_argument('model', type=Path)
+    cli.add_argument('--uv-approval', type=Path)
+    cli.add_argument('--review-id')
+    args = cli.parse_args()
+    print(json.dumps(main(args.root, args.model, json.load(sys.stdin), args.uv_approval, args.review_id)))

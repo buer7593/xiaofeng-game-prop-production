@@ -60,6 +60,11 @@ def backend(blender, root, tasks, task, params):
     data = read(receipt)
     require(data.get("ok") is True and data["job_id"] == job and data["task_id"] == task,
             f"Check backend receipt: {receipt}")
+    if task == "xiaofeng_prop_export" and params.get("repair") and "uv_approval" not in params:
+        from uv_approval import review_at
+        review = review_at(Path(params["output_dir"]) / "review.json")
+        require(review["kind"] == "repair" and review["atlas"] == "repair-uv0"
+                and review["model"]["path"] == params["input_glb"], "修复预案与原始 GLB 不符")
     print("Backend receipt:", receipt)
 
 
@@ -97,11 +102,13 @@ def main():
     parser.add_argument("--toolbox", type=Path, help="Trusted Blender backend directory or toolbox root")
     parser.add_argument("--blender", default="C:/Program Files/Blender Foundation/Blender 5.3/blender.exe")
     parser.add_argument("--no-record", action="store_true", help="Skip local asset case recording")
+    parser.add_argument("--uv-approval", type=Path, help="仅 repair 使用，省略时只生成 UV 预案和审查图")
     args = parser.parse_args()
     src, out = args.input.resolve(strict=True), args.out.resolve()
     action = args.action
     require(not args.collection or action == "topology", "--collection requires topology")
     require(args.match is None or action == "preview", "--match requires preview")
+    require(args.uv_approval is None or action == "repair", "--uv-approval requires repair")
     scripts = Path(__file__).resolve().parent
     if action == "unity-plan":
         require(src.is_dir() and not out.is_relative_to(src), "Specify export folder and separate output")
@@ -113,6 +120,10 @@ def main():
         if args.toolbox is None:
             parser.error(f"{action} requires --toolbox pointing to a trusted backend or toolbox root")
         root = backend_root(args.toolbox)
+    if args.uv_approval is not None:
+        from uv_approval import require_approval
+        receipt = args.uv_approval.resolve(strict=True)
+        approved = require_approval(receipt, src, "repair-uv0", kind="repair")
     out.mkdir(parents=True, exist_ok=False)
     if action == "topology":
         before = digest(src)
@@ -141,9 +152,15 @@ def main():
     validate(scripts, src, out)
     if action == "validate":
         return
-    dest = out / "export"
-    backend(args.blender, root, scripts / "tasks", "xiaofeng_prop_export",
-            dict(input_glb=str(src), output_dir=str(dest), repair=action == "repair"))
+    pending = action == "repair" and args.uv_approval is None
+    dest = out / ("review" if pending else "export")
+    params = dict(input_glb=str(src), output_dir=str(dest), repair=action == "repair")
+    if args.uv_approval is not None:
+        params.update(uv_approval=str(receipt), uv_review_id=approved["review_id"])
+    backend(args.blender, root, scripts / "tasks", "xiaofeng_prop_export", params)
+    if pending:
+        print("等待用户审核本版 UV，未回填或导出。", dest / "review.json")
+        return
     for name in ("model.fbx", "model.blend"):
         require((dest / name).stat().st_size > 0, f"Empty {name}")
     info = read(dest / "export.json")
@@ -152,6 +169,7 @@ def main():
         require(digest(dest / tex["file"]) == tex["sha256"], "Export texture mismatch")
     if action == "repair":
         stats = read(dest / "repair.json")
+        require(stats["review_id"] == approved["review_id"], "导出版本与用户批准记录不符")
         require(stats["uv_pairs"] == 0 and stats["max_abs_delta_255"] <= 1, "Review UV transfer")
     print("Exported. Independently audit the final FBX:", dest / "model.fbx")
     if args.no_record:

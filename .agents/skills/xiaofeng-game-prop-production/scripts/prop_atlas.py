@@ -14,7 +14,7 @@ def neighbours(uv, reach=0.0):
             yield int(i), ids
 
 
-def overlap_examples(uv, cap=16):
+def overlap_examples(uv, cap=16, *, same_placement=None):
     """沿用原 FBX 审计的分离轴判断。共边、共点不算有面积交叠。"""
     if not len(uv):
         return []
@@ -29,6 +29,8 @@ def overlap_examples(uv, cap=16):
         a, b = side[:, :, :3], side[:, :, 3:]
         hit = ((a.max(2) > b.min(2)) & (b.max(2) > a.min(2))).all(1)
         for j in ids[hit]:
+            if same_placement is not None and same_placement(i, j):
+                continue
             pairs.append([i, int(j)])
             if len(pairs) == cap:
                 return pairs

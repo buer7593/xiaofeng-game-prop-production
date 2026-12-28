@@ -120,6 +120,7 @@ def run(context, params):
         raise ValueError("指定的源网格有缺失")
     graph = bpy.context.evaluated_depsgraph_get()
     rows, positions, indices, tex, polys, normals, edges, flags, loop_ids = [], [], [], [], [], [], [], [], []
+    slots = []
     first_vertex = first_poly = first_loop = 0
     for obj in meshes:
         m = obj.data
@@ -136,6 +137,7 @@ def run(context, params):
         loops = np.asarray([tuple(t.loops) for t in triangles], dtype=np.int64)
         loop_ids.append(loops + first_loop)
         polys.extend(t.polygon_index + first_poly for t in triangles)
+        slots.extend(m.polygons[t.polygon_index].material_index for t in triangles)
         normals.append(np.asarray([tuple(x.vector) for x in m.corner_normals], dtype=float)[loops])
         key = params.get("uv_layer")
         layer = m.uv_layers.get(key) if key else next((q for q in m.uv_layers if q.active_render), None)
@@ -147,7 +149,7 @@ def run(context, params):
         for slot in sorted({p.material_index for p in m.polygons}):
             mat = obj.material_slots[slot].material if slot < len(obj.material_slots) else None
             info = binding(mat, m, "Base Color") if mat else None
-            mats.append(dict(slot=slot, base_color=info))
+            mats.append(dict(slot=slot, name=mat.name if mat else None, base_color=info))
         row = topo["measure"](obj)
         evaluated = topo["evaluated_cost"](obj, graph) if obj.name in bpy.context.view_layer.objects else None
         locked = dict(
@@ -171,7 +173,7 @@ def run(context, params):
         first_poly += len(m.polygons)
     snap = dict(v=np.vstack(positions), f=np.vstack(indices), poly=np.asarray(polys),
                 loop=np.vstack(loop_ids), normals=np.vstack(normals), edges=np.asarray(edges),
-                flags=np.asarray(flags, dtype=bool))
+                flags=np.asarray(flags, dtype=bool), slot=np.asarray(slots, dtype=np.int32))
     if len(tex) == len(meshes):
         snap["uv"] = np.vstack(tex)
     with source.open("rb") as stream:

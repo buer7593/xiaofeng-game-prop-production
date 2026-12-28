@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -38,7 +39,9 @@ class TextureRegions(unittest.TestCase):
     def run_cli(self, line, code=0):
         args = [str(self.d/t) if t.endswith((".png", ".npz")) else t for t in line.split()]
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        # 原有 3×2 合成图只核对像素算法。实际授权和尺寸检查由 test_uv_workflow 的端到端场景覆盖。
+        with patch.object(tool, "approved_size", return_value=(2, 3)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 actual = tool.main(args)
             except SystemExit as stop:
@@ -135,6 +138,39 @@ class TextureRegions(unittest.TestCase):
         self.assertEqual((r["padding_changed"], r["changed_valid"]), (1, 0))
         self.assertEqual(self.run_cli(cmd+" --protect protected.png", 1)["protected_changed"], 1)
         self.assertEqual(self.run_cli("audit base.png new.png region.png --valid valid.png", 1)["outside_valid"], 3)
+
+    def test_occluded_inside_same_material_is_not_an_editable_texel(self):
+        self.save("valid", [[255, 255, 255], [0, 255, 0]])
+        self.save("visible", [[255, 0, 0], [0, 0, 0]])
+        image = self.base.copy()
+        image[0, :2] += 2
+        image[1, 0] += 3
+        image[1, 2] += 5
+        self.save("test", image)
+        cmd = "audit base.png test.png region.png --valid valid.png"
+        r = self.run_cli(cmd)
+        self.assertTrue(r["bounds_ok"])
+        self.assertIsNone(r["outside_visible"])
+        self.assertEqual((r["inside_valid"], r["outside_valid"]), (2, 0))
+        self.assertEqual((r["inside_padding"], r["outside_padding"]), (1, 1))
+        blocked = self.run_cli(cmd+" --visible visible.png", 1)
+        self.assertEqual(blocked["outside_visible"], 1)
+        self.assertFalse(blocked["bounds_ok"])
+        image[0, 1] = self.base[0, 1]
+        self.save("test", image)
+        self.assertEqual(self.run_cli(cmd+" --visible visible.png")["outside_visible"], 0)
+
+    def test_same_bake_roundtrip_and_missing_or_empty_masks(self):
+        cmd = "audit base.png base.png region.png"
+        clean = self.run_cli(cmd)
+        self.assertEqual((clean["inside_valid"], clean["outside_padding"]), (0, 0))
+        self.save("none", np.zeros((2, 3), dtype="u1"))
+        self.save("wrong", np.zeros((3, 3), dtype="u1"))
+        self.run_cli(cmd+" --visible wrong.png", 2)
+        self.run_cli(cmd+" --visible missing.png", 2)
+        # No coverage can correctly mean that a view contributes nothing.
+        self.assertEqual(self.run_cli(cmd+" --visible none.png")["visible_target_pixels"], 0)
+        self.assertFalse(self.run_cli("audit base.png new.png region.png --visible none.png", 1)["bounds_ok"])
 
     def test_valid_limits_write_even_when_mask_includes_padding(self):
         self.run_cli("stencil base.png region.png stencil.png --coverage region.png --valid valid.png")

@@ -9,6 +9,8 @@ import numpy as np
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
+from uv_approval import require_approval
+
 
 def check(ok, detail):
     if not ok:
@@ -113,8 +115,24 @@ def bilinear(delta, u, v):
             + fy * ((1-fx)*delta[yy, x] + fx*delta[yy, xx]))
 
 
-def apply_patch(a):
+def approved_size(a):
+    receipt = require_approval(a.uv_approval, a.model, a.atlas)
+    ident = receipt["review_id"]
+    check(getattr(a, "review_id", ident) == ident, "制图期间批准版本发生变化")
+    a.review_id = ident
+    size = receipt["summary"]["size"]
+    return size, size
+
+
+def approved_base(a):
+    shape = approved_size(a)
     base, profile = load(a.base)
+    check(base.shape[:2] == shape, "贴图尺寸与送审图集不一致")
+    return base, profile
+
+
+def apply_patch(a):
+    base, profile = approved_base(a)
     mask, _ = gate(a.region, base.shape, a.protect, a.valid)
     old, old_profile = load(a.before)
     new, new_profile = load(a.after, shape=old.shape)
@@ -147,13 +165,14 @@ def apply_patch(a):
         result = np.clip(np.rint(src + change*weights[sel, None]), 0, 255).astype("u1")
         total += int(np.any(result != src, axis=-1).sum())
         base[r, c, :3] = result
+    check(base.shape[:2] == approved_size(a), "写入前再次核实目标图幅")
     save(a.out, base, profile)
     return {"output": str(a.out), "changed": total}
 
 
 def mix_sources(a):
     """独立蒙版指定来源间的相对权重。区域灰度只控制最终落笔强度。"""
-    base, profile = load(a.base)
+    base, profile = approved_base(a)
     region, _ = gate(a.region, base.shape, a.protect, a.valid)
     # 逐份累计整数色值与权重，避免堆叠所有候选图。只在最后量化一次。
     sums = np.zeros((*region.shape, 4), dtype=np.float64)
@@ -183,6 +202,7 @@ def mix_sources(a):
         changed += int(np.count_nonzero(np.any(before != after, axis=1)))
         covered += len(before)
     check(covered, "没有来源覆盖可写区域，请核对权重与选区")
+    check(base.shape[:2] == approved_size(a), "写入前再次核实目标图幅")
     save(a.out, base, profile)
     return {"output": str(a.out), "sources": len(a.source), "covered": covered, "changed": changed}
 
@@ -198,11 +218,22 @@ def audit(a):
     outside = int((diff & valid & (region == 0)).sum())
     protected = int((diff & veto).sum())
     transparency = int(np.count_nonzero(alpha(base) != alpha(candidate)))
-    return dict(valid_pixels=int(valid.sum()), changed_valid=int((diff & valid).sum()),
-                outside_valid=outside, protected_changed=protected,
-                outside_region=int((diff & (region == 0)).sum()),
-                alpha_changed=transparency, padding_changed=int((diff & ~valid).sum()),
-                bounds_ok=not (outside or protected or transparency))
+    inside = int((diff & valid & (region > 0)).sum())
+    # Visibility is an independent constraint, even within one material. Gutter
+    # dilation is not a visibility failure. Never infer visibility from base alpha.
+    hidden = eligible = None
+    if getattr(a, "visible", None) is not None:
+        visible = load(a.visible, True, base.shape)[0] > 0
+        eligible = int((visible & valid & (region > 0)).sum())
+        hidden = int((diff & valid & ~visible).sum())
+    outer_pad = int((diff & ~valid & (region == 0)).sum())
+    inner_pad = int((diff & ~valid & (region > 0)).sum())
+    return dict(valid_pixels=int(valid.sum()), changed_valid=inside + outside,
+                inside_valid=inside, outside_valid=outside, protected_changed=protected,
+                outside_region=outside + outer_pad, alpha_changed=transparency,
+                padding_changed=inner_pad + outer_pad, inside_padding=inner_pad,
+                outside_padding=outer_pad, visible_target_pixels=eligible,
+                outside_visible=hidden, bounds_ok=not (outside or protected or transparency or hidden))
 
 
 def main(argv=None):
@@ -220,7 +251,13 @@ def main(argv=None):
             sub.add_argument(key, type=Path)
         sub.add_argument("--protect", type=Path, action="append", default=[], help="禁止修改的灰度图，可重复")
         sub.add_argument("--valid", type=Path, help="灰度有效区，制图时限制写入，核验时分开统计留边")
-        if name == "stencil":
+        if name in ("apply", "mix"):
+            sub.add_argument("--uv-approval", type=Path, help="用户已确认本版的记录")
+            sub.add_argument("--model", type=Path, help="本次使用的原始送审模型")
+            sub.add_argument("--atlas", help="本次实际目标图集名")
+        if name == "audit":
+            sub.add_argument("--visible", type=Path, help="本次投射可见区的灰度图，非零表示可见")
+        elif name == "stencil":
             sub.add_argument("--coverage", type=Path, help="采样覆盖图，提供后替代采样 Alpha")
             sub.add_argument("--levels", type=float, nargs=2, metavar=("ZERO", "FULL"),
                              help="亮度从不选到全选的端点，可反向")
@@ -234,7 +271,7 @@ def main(argv=None):
     a = cli.parse_args(argv)
     try:
         result = a.run(a)
-    except (ValueError, OSError, KeyError, EOFError, zipfile.BadZipFile) as err:
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, EOFError, zipfile.BadZipFile) as err:
         cli.error(str(err))
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("bounds_ok", True) else 1

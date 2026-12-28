@@ -37,6 +37,9 @@ def load_snapshot(path):
     n, t = len(d["v"]), len(d["f"])
     shapes = dict(v=(n, 3), f=(t, 3), poly=(t,), loop=(t, 3), normals=(t, 3, 3),
                   edges=(len(d["edges"]), 2), flags=(len(d["edges"]), 2))
+    if "slot" in d:
+        require(d["slot"].dtype.kind in "iu" and d["slot"].size and d["slot"].min() >= 0, "材质槽无效")
+        shapes["slot"] = (t,)
     if "uv" in d:
         shapes["uv"] = (t, 3, 2)
     for k, shape in shapes.items():
@@ -212,6 +215,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(required=True, dest="command")
     add_capture(commands)
+    from uv_reuse import add_commands
+    add_commands(commands)
     draft = commands.add_parser("guides", help="从已确认的旧版提取直条目标草案，供人工取舍")
     draft.add_argument("input", type=Path)
     draft.add_argument("out", type=Path)
@@ -237,6 +242,8 @@ def main(argv=None):
         sub.add_argument("--size", type=int, default=2048, help="方形图集的检查尺度")
         sub.add_argument("--spec", type=Path, help="仅指定要测的截面、面组、成对部位或打直目标")
     args = p.parse_args(argv)
+    if hasattr(args, "reuse_action"):
+        return args.reuse_action(args)
     if args.command == "guides":
         from uv_guides import draft_guides
         spec = draft_guides(load_snapshot(args.input), args.size, args.guide_tol, args.min_aspect, args.trim_caps)
