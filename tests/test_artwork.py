@@ -1,5 +1,6 @@
 """Offline checks. Use the same tiny PNG for intentional duplicate and stale-source cases."""
 import base64
+import io
 import json
 import sys
 from unittest.mock import patch
@@ -182,6 +183,15 @@ class ArtTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             art.retrieve(self.db,art.read_state(self.db),i,self.d/"a.png")
         self.assertEqual((self.d/"a.png").read_bytes(),PNG)
+
+    def test_no_desktop_board_entry(self):
+        with patch.object(sys, "argv", [art.__file__, "--help"]), patch.object(sys, "stdout", io.StringIO()) as output:
+            with self.assertRaises(SystemExit) as stopped:
+                art.dispatch()
+        self.assertEqual(stopped.exception.code, 0)
+        self.assertIn("revise", output.getvalue())
+        self.assertNotRegex(output.getvalue(), r"\bboard\b")
+        self.assertFalse((SKILL / "scripts" / "art_board.py").exists())
 
     def test_text_feedback_from_chat(self):
         vid=self.save(self.add())[0]
