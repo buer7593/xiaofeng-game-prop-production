@@ -2,6 +2,10 @@
 
 面向 Blender 的游戏道具技能，支持原创设计、按原画还原、局部返修和静态资产验收。当前版本为 **2.18.0**。
 
+单独写方案、复盘、周报或验收答复时，按[报告归属和日期命名](.agents/skills/xiaofeng-game-prop-production/references/制作全流程.md#独立文档与项目复盘)先确定落盘位置。
+
+单件报告随被验版本，项目级文档按已有分类存放。文件和批次各自标注日期与时间。
+
 支持[自主原画](.agents/skills/xiaofeng-game-prop-production/references/道具原画.md)、[多视图和圈注返修](.agents/skills/xiaofeng-game-prop-production/references/原画制作.md)与[原画版本与返修记录](.agents/skills/xiaofeng-game-prop-production/references/原画记录.md)。在 Codex 里直接给出原图、标注或修改意见即可。已有参考图提示词技能时按需读取，单独安装也能使用。无需固定图数、项目表单或建模。原画工具使用 Python 3.11+ 和 Pillow。工具只负责准备指令与本地文件，由具备图像能力的宿主按用户要求执行生成。
 
 保留自主创作、已有分档和本地制图方法。按需选择[同机位比较、共享图集与指定材质验收](.agents/skills/xiaofeng-game-prop-production/references/对照与回读.md)。自动取景、逐网格 UV 和查图摘要的原有用途不变。使用预览的 --match 才锁定基准，FBX 的 --spec 仅检查声明的成员和通道。检查不要求用户先填写规格文件。
