@@ -4,6 +4,8 @@ on:
     paths:
       - '.agents/skills/xiaofeng-game-prop-production/scripts/asset_cases.py'
       - 'tests/test_cases26.py'
+      - '.agents/skills/xiaofeng-game-prop-production/scripts/artwork.py'
+      - 'tests/test_artwork.py'
       - '.github/workflows/case-search.yml'
 permissions:
   contents: read
@@ -16,3 +18,10 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tests -p test_cases26.py
+      - name: Test local artwork revisions
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/artwork-deps"
+          if ! python3 -B -c 'from PIL import Image' 2>/dev/null; then
+            python3 -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --target "$PYTHONPATH" Pillow==12.2.0
+          fi
+          python3 -B -m unittest discover -s tests -p test_artwork.py

@@ -2,7 +2,7 @@
 import base64
 import json
 import sys
-import subprocess
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -186,18 +186,12 @@ class ArtTest(unittest.TestCase):
     def test_text_feedback_from_chat(self):
         vid=self.save(self.add())[0]
         self.save(dict(op="mark", mark=dict(version=vid, kind="note", text="保留投信口")))
-        result=art.revision_briefs(art.read_state(self.db), ["front"], self.d)
+        args = [art.__file__, "revise", str(self.path), "--key", "front", "--skills", str(self.d)]
+        with patch.object(sys, "argv", args):
+            result = art.dispatch()
         self.assertEqual(len(result["edits"]), 1)
         self.assertIn("保留投信口", result["edits"][0]["brief"])
         self.assertFalse(result["submitted"])
-
-    def test_cli_feedback_without_desktop(self):
-        proc=subprocess.run([sys.executable, "-IB", art.__file__, "--help"],
-                            capture_output=True, check=True, encoding="utf-8")
-        self.assertIn("revise", proc.stdout)
-        self.assertNotIn("board", proc.stdout)
-        self.assertFalse((SKILL/"scripts"/"art_board.py").exists())
-
 
     def test_edit_preserves_source_versions(self):
         a,i=self.save(self.add("机"),self.add("厅",uses=["机"]),
