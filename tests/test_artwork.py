@@ -1,8 +1,9 @@
 """Offline checks. Use the same tiny PNG for intentional duplicate and stale-source cases."""
 import base64
+import io
 import json
 import sys
-import subprocess
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -183,21 +184,24 @@ class ArtTest(unittest.TestCase):
             art.retrieve(self.db,art.read_state(self.db),i,self.d/"a.png")
         self.assertEqual((self.d/"a.png").read_bytes(),PNG)
 
+    def test_no_desktop_board_entry(self):
+        with patch.object(sys, "argv", [art.__file__, "--help"]), patch.object(sys, "stdout", io.StringIO()) as output:
+            with self.assertRaises(SystemExit) as stopped:
+                art.dispatch()
+        self.assertEqual(stopped.exception.code, 0)
+        self.assertIn("revise", output.getvalue())
+        self.assertNotRegex(output.getvalue(), r"\bboard\b")
+        self.assertFalse((SKILL / "scripts" / "art_board.py").exists())
+
     def test_text_feedback_from_chat(self):
         vid=self.save(self.add())[0]
         self.save(dict(op="mark", mark=dict(version=vid, kind="note", text="保留投信口")))
-        result=art.revision_briefs(art.read_state(self.db), ["front"], self.d)
+        args = [art.__file__, "revise", str(self.path), "--key", "front", "--skills", str(self.d)]
+        with patch.object(sys, "argv", args):
+            result = art.dispatch()
         self.assertEqual(len(result["edits"]), 1)
         self.assertIn("保留投信口", result["edits"][0]["brief"])
         self.assertFalse(result["submitted"])
-
-    def test_cli_feedback_without_desktop(self):
-        proc=subprocess.run([sys.executable, "-IB", art.__file__, "--help"],
-                            capture_output=True, check=True, encoding="utf-8")
-        self.assertIn("revise", proc.stdout)
-        self.assertNotIn("board", proc.stdout)
-        self.assertFalse((SKILL/"scripts"/"art_board.py").exists())
-
 
     def test_edit_preserves_source_versions(self):
         a,i=self.save(self.add("机"),self.add("厅",uses=["机"]),
