@@ -11,17 +11,19 @@ permissions:
   contents: read
 jobs:
   cases:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s tests -p test_cases26.py
-      - name: Test local artwork revisions
+      - name: Run case search and artwork tests
         run: |
+          python3 -B -m unittest discover -s tests -p test_cases26.py &
+          cases=$!
           export PYTHONPATH="$RUNNER_TEMP/artwork-deps"
           if ! python3 -B -c 'from PIL import Image' 2>/dev/null; then
-            python3 -m pip install --disable-pip-version-check --no-deps --no-cache-dir --no-compile --only-binary=:all: --target "$PYTHONPATH" Pillow==12.2.0
+            python3 -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --no-cache-dir --no-compile --target "$PYTHONPATH" Pillow==12.2.0
           fi
+          wait "$cases"
           python3 -B -m unittest discover -s tests -p test_artwork.py
