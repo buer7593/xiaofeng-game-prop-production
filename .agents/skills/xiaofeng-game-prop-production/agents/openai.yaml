@@ -1,4 +1,4 @@
 interface:
   display_name: "小风游戏道具制作与验收"
-  short_description: "E 自主混合制作游戏道具，保留分层与蒙版，按需用 FLIP 核对返修"
-  default_prompt: "用 $xiaofeng-game-prop-production 按原画和用途自主选择道具制作与检查方案。按需判断 UV 共用和投射校准，等我明确通过本版 UV 再制图。默认 E 自主混合，用 Ucupaint 保留可编辑分层与蒙版，按需用 NVIDIA FLIP 定位改动。"
+  short_description: "自主制作手绘和 PBR 道具，按需处理高模倒角、法线烘焙与换光复核"
+  default_prompt: "用 $xiaofeng-game-prop-production 按原画和目标视距自主选择手绘、风格化 PBR、写实 PBR 或混合做法。按需判断高模倒角、UV 共用、烘焙和回贴，等我明确通过本版 UV 再按委托烘焙或制图。默认 E 自主混合，用 Ucupaint 保留可编辑分层与蒙版，按需用 NVIDIA FLIP 定位改动。"
