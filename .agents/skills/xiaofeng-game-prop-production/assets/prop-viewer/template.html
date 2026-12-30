@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN" class="tv-open">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-%%CSP%%'; connect-src data: blob:; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>道具 · 3D 模型查看器</title>
+<style>%%STYLE%%</style>
+</head>
+<body>
+<div id="tv" role="main" aria-label="道具三维查看器">
+<header id="tvHead">
+<div class="brand"><svg viewBox="0 0 40 40" width="42" height="42" fill="none" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="#fe805e"/><path d="m20 7 12 6.5v13L20 33 8 26.5v-13Z" fill="#52202a"/><path d="M9 14l11 6 11-6m-11 6v12M14 10.5l12 6.6" stroke="#ffdbbf" stroke-width="1.8" stroke-linejoin="round"/></svg>
+<div><strong id="title"></strong><small id="subtitle"></small></div></div>
+<nav class="seg modes" aria-label="材质预览"><button data-mode="pbr" aria-pressed="true">完整材质</button><button data-mode="base" aria-pressed="false">纯底色</button><button data-mode="norm" aria-pressed="false">法线</button><button data-mode="wire" aria-pressed="false">线框</button></nav>
+<div class="tools"><button id="help" class="tool" title="查看操作说明和文件信息" aria-label="查看说明"><i data-icon="info"></i><span>说明</span></button><button id="fs" class="tool" title="全屏查看" aria-label="全屏查看"><i data-icon="full"></i></button></div>
+</header>
+<div class="workspace">
+<section id="stage" aria-label="交互视口">
+<div id="views"><canvas id="model" tabindex="0" aria-label="道具 3D 模型，拖动旋转，滚轮缩放，按 R 复位"></canvas></div>
+<div id="splitControls" aria-label="对比版本" role="group" hidden>
+ <label title="左侧参照版本">左 <b id="leftName"></b><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="leftVersion" aria-label="左侧参照版本"></select></label>
+ <button id="swap" aria-label="交换左右版本" title="交换左右版本"><svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 6h13l-3-3M16 12H3l3 3"/></svg></button>
+ <span>右 <b id="rightName"></b></span>
+</div>
+<div id="separator" hidden tabindex="0" role="slider" aria-label="左右对比分界" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" title="左右拖动，双击居中">
+ <i aria-hidden="true"><svg width="19" height="18" viewBox="0 0 19 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 5-4 4 4 4m7-8 4 4-4 4"/></svg></i>
+</div>
+<div class="flag"><span id="code"></span><div><b id="current"></b><small id="kind">完整材质</small></div></div>
+<div class="stagebar"><button id="autoplay" aria-pressed="false" class="glass" title="自动旋转（空格）"><i data-icon="play"></i><span>自动旋转</span></button></div>
+<div id="loading" role="status"><div class="loadring"></div><b>正在加载本地模型</b><small>读取网格和材质</small></div>
+<div id="toast" role="status" hidden></div>
+<div class="zoom glass"><button id="plus" title="放大" aria-label="放大"><i data-icon="plus"></i></button><button id="minus" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button><button id="reset" title="复位（R）" aria-label="复位"><i data-icon="reset"></i></button></div>
+<div class="dock"><div class="seg angles" aria-label="相机视角"></div>
+<div class="hint">左键旋转 <em>·</em> 滚轮缩放 <em>·</em> 右键平移</div></div>
+</section>
+<aside id="panel">
+<section><div class="row"><h2>贴图版本</h2><button id="compare" type="button" aria-pressed="false" aria-keyshortcuts="V" aria-controls="splitControls separator" title="同机位滑动对比（V）"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="3" width="13" height="10" rx="2"/><path d="M8 1v14"/></svg><span>滑动对比</span></button></div>
+<div class="variants" aria-label="选择版本"></div>
+<p id="look" aria-live="polite"></p>
+</section>
+<section id="lamp"><div class="row"><h2>环境与灯光</h2><button id="resetLight">恢复默认</button></div>
+<div class="row bgs"><span>背景</span><div><button data-bg="slate" title="蓝灰" aria-label="蓝灰背景" aria-pressed="true"></button><button data-bg="warm" title="暖白" aria-label="暖白背景"></button><button data-bg="dark" title="深黑" aria-label="深黑背景"></button></div></div>
+<label class="slider"><span>主光方向</span><input id="sun" aria-label="主光方向" type="range" min="-180" max="180" step="1" value="-36"><output id="degrees">−36°</output></label>
+<label class="slider"><span>光照强度</span><input id="power" aria-label="光照强度" type="range" min="20" max="200" step="5" value="100"><output id="powerVal">100%</output></label>
+</section>
+<footer><div><b id="triangles">—</b><small>三角面</small></div><div><b id="parts">—</b><small>网格</small></div><div><b id="resolution">—</b><small>底色贴图</small></div></footer>
+</aside>
+</div>
+</div>
+<button id="backToModel" hidden>← 返回 3D 模型</button>
+
+<main id="manual">
+ <h1 id="manualTitle"></h1>
+ <h2>观察模型</h2>
+ <p>单指或鼠标拖动旋转，双指或滚轮缩放，右键拖动平移。按 R 回到初始构图，空格控制自动旋转。主光只影响完整材质。</p>
+ <section id="compareHelp"><h2>同机位滑动对比</h2>
+ <p>点「滑动对比」或按 V。左上角选择参照，版本栏选择右侧。双箭头交换两版。拖动分界线，双击居中。聚焦手柄后用方向键微调，Home 和 End 查看单侧，回车居中，Esc 退出。切到法线或线框会收起对比。</p></section>
+ <h2>版本与快捷键</h2><dl id="versionInfo"></dl>
+ <h2>离线预览</h2>
+ <p>模型、贴图及查看程序已嵌入文件。线框显示导出网格的三角切分，法线模式显示观察空间法线。网页表现与建模软件、引擎和目标设备可能有差别。</p>
+</main>
+<script type="application/json" id="viewer-config">%%CONFIG%%</script>
+<!-- BUNDLE -->
+</body></html>
